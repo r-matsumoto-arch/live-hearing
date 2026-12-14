@@ -114,12 +114,12 @@ var LH = (function () {
     geometry: function (L, x, y, w, h, labelW) {
       var n = Math.max(1, L.lanes.length), laneH = h / n;
       var areaX = x + labelW, areaW = w - labelW, colW = areaW / L.cols;
-      var bw = Math.min(colW * 0.8, 132), bh = Math.min(laneH * 0.66, 46);
+      var bw = Math.min(colW * 0.86, 132), bh = Math.min(laneH * 0.68, 46);
       var lanes = L.lanes.map(function (name, i) { return { name: name, x: x, y: y + i * laneH, w: w, h: laneH }; });
       var map = {};
       var nodes = L.nodes.map(function (nd) {
         var cx = areaX + colW * (nd.col + 0.5), cy = y + laneH * (nd.laneIndex + 0.5);
-        var ww = nd.kind === 'decision' ? Math.min(bw * 1.05, 140) : bw, hh = nd.kind === 'decision' ? Math.min(bh * 1.25, laneH * 0.86) : bh;
+        var ww = nd.kind === 'decision' ? Math.min(bw * 1.08, 140) : bw, hh = nd.kind === 'decision' ? Math.min(bh * 1.3, laneH * 0.9) : bh;
         var g = { id: nd.id, x: cx - ww / 2, y: cy - hh / 2, w: ww, h: hh, cx: cx, cy: cy };
         for (var k in nd) if (!(k in g)) g[k] = nd[k];
         map[nd.id] = g; return g;
@@ -155,7 +155,7 @@ var LH = (function () {
       P.push(box({ x: x, y: y, w: w, h: h, fill: PAL.soft, text: 'まだフローの情報がありません。会話が進むとここに図が描かれます。', size: 11, color: PAL.mute, align: 'center', valign: 'middle' }));
       return { prims: P, notes: [] };
     }
-    var labelW = 74;
+    var labelW = 64;
     var G = Flow.geometry(L, x, y, w, h, labelW);
     G.lanes.forEach(function (ln, i) {
       P.push(box({ x: ln.x, y: ln.y, w: ln.w, h: ln.h, fill: i % 2 ? PAL.laneB : PAL.laneA }));
@@ -163,7 +163,10 @@ var LH = (function () {
     });
     G.nodes.forEach(function (nd) {
       var st = nodeStyle(nd.kind, mode, !!nd.note);
-      P.push(fitted(box({ id: 'n_' + nd.id, shape: st.shape, x: nd.x, y: nd.y, w: nd.w, h: nd.h, fill: st.fill, stroke: st.stroke, sw: st.sw, text: nd.label, color: st.color, bold: nd.kind === 'ai' || nd.kind === 'system', align: 'center', valign: 'middle' }), 10, 6.5));
+      // 図形と文字を分ける: 文字は図形より少し広い透明の枠に置き、Googleスライドの内側余白で折り返しが増えるのを防ぐ
+      P.push(box({ id: 'n_' + nd.id, shape: st.shape, x: nd.x, y: nd.y, w: nd.w, h: nd.h, fill: st.fill, stroke: st.stroke, sw: st.sw }));
+      var ex = nd.kind === 'decision' ? 4 : 7;
+      P.push(fitted(txt({ x: nd.x - ex, y: nd.y, w: nd.w + ex * 2, h: nd.h, text: nd.label, color: st.color, bold: nd.kind === 'ai' || nd.kind === 'system', align: 'center', valign: 'middle' }), 10, 6.5));
     });
     G.nodes.forEach(function (nd) {
       if (!nd.num) return;
@@ -230,7 +233,7 @@ var LH = (function () {
     var effects = arr(spec.effects).length ? arr(spec.effects) : arr(spec.kpis).map(function (k) { return k && (clean(k.name) + '：' + clean(k.current) + ' → ' + clean(k.target)); });
     var cols = [
       { h: '現状の課題', c: PAL.red, bg: PAL.redL, body: bulletText(issues, 5) },
-      { h: '解決の方向性', c: PAL.primary, bg: PAL.primaryL, body: (clean(sol.summary) ? clean(sol.summary) + '\n' : '') + bulletText(sol.points, 4) },
+      { h: '解決の方向性', c: PAL.primary, bg: PAL.primaryL, body: arr(sol.points).length ? bulletText(sol.points, 5) : clean(sol.summary).split('。').slice(0, 2).join('。') },
       { h: '期待する効果', c: PAL.blue, bg: PAL.blueL, body: bulletText(effects, 5) }
     ];
     var cw = 204, gap = 22, x0 = 30, y0 = 78, ch = 292;
@@ -319,13 +322,15 @@ var LH = (function () {
         P.push(fitted(box({ id: id, shape: 'round', x: x + (colW - bw) / 2, y: y, w: bw, h: bh, fill: isAI ? PAL.violetL : c.g.fill, stroke: isAI ? PAL.violet : c.g.stroke, sw: 1.2, text: clean(it.name), color: PAL.ink, bold: true, align: 'center', valign: 'middle' }), 10.5, 7));
       });
     });
-    arr(sys.connections).slice(0, 18).forEach(function (cn) {
+    var conns = arr(sys.connections).slice(0, 14);
+    var showLabels = conns.length <= 7;
+    conns.forEach(function (cn) {
       if (!cn) return;
       var a = ids[clean(cn.from)], b = ids[clean(cn.to)];
       if (!a || !b || a.id === b.id) return;
       var fs, ts;
       if (b.ci > a.ci) { fs = 3; ts = 1; } else if (b.ci < a.ci) { fs = 1; ts = 3; } else { fs = b.i > a.i ? 2 : 0; ts = b.i > a.i ? 0 : 2; }
-      P.push({ t: 'conn', from: a.id, to: b.id, fs: fs, ts: ts, color: '#7B879A', sw: 1.2, arrow: true, label: clean(cn.label) });
+      P.push({ t: 'conn', from: a.id, to: b.id, fs: fs, ts: ts, color: '#7B879A', sw: 1.2, arrow: true, label: showLabels ? clean(cn.label) : '' });
     });
     if (clean(sys.summary)) P.push(fitted(box({ x: 30, y: 318, w: 660, h: 54, fill: PAL.soft, text: clean(sys.summary), color: PAL.ink, valign: 'middle' }), 10, 7));
     return P;
