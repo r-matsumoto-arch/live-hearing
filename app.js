@@ -6,7 +6,7 @@
   var ASPECTS = LH.ASPECTS;
 
   var S = {
-    token: null, email: '',
+    email: '',
     pc: null, dc: null, mic: null, ready: false, sessionId: null, closing: false, muted: false,
     bubbles: [], cur: { user: null, ai: null }, seq: 0,
     draft: null, draftBusy: false, lastDraftAt: 0, newUserChars: 0, lastUserAt: 0, draftAt: 0,
@@ -24,51 +24,71 @@
   function hhmm(d) { d = d || new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
 
+  // ---------------- サーバー（GAS）との接続 ----------------
+  // TBM限定のGASを見えない窓（iframe）で読み込み、MessageChannel 経由で google.script.run を呼ぶ。
+  // GoogleにTBMアカウントでログインしていれば、GAS側で本人（メール）が確認される。
+  var B = { port: null, seq: 0, pending: {}, ready: null };
+  function connectBridge() {
+    if (B.ready) return B.ready;
+    B.ready = new Promise(function (resolve, reject) {
+      if (!CFG.GAS_URL) { reject(new Error('GASのURLが未設定です')); return; }
+      var ifr = document.createElement('iframe');
+      ifr.src = CFG.GAS_URL + '?mode=bridge';
+      ifr.title = 'サーバー接続'; ifr.setAttribute('aria-hidden', 'true');
+      ifr.style.cssText = 'position:absolute;width:1px;height:1px;border:0;left:-9999px;top:0';
+      var timer = setTimeout(function () { window.removeEventListener('message', onMsg); reject(new Error('TIMEOUT')); }, 20000);
+      function onMsg(ev) {
+        var host = ''; try { host = new URL(ev.origin).hostname; } catch (e) { return; }
+        if (!/(^|\.)googleusercontent\.com$/.test(host)) return;
+        var d = ev.data;
+        if (!d || d.__lh !== 'ready' || !ev.ports || !ev.ports[0]) return;
+        clearTimeout(timer); window.removeEventListener('message', onMsg);
+        if (!d.allowed) { reject(new Error('DENIED:' + (d.email || ''))); return; }
+        B.port = ev.ports[0];
+        B.port.onmessage = function (m) {
+          var r = m.data || {}, p = B.pending[r.id];
+          if (!p) return;
+          delete B.pending[r.id]; clearTimeout(p.t);
+          if (r.ok) p.resolve(r.data); else p.reject(new Error(String(r.error || 'エラー').replace(/^Error:\s*/, '')));
+        };
+        resolve(d);
+      }
+      window.addEventListener('message', onMsg);
+      document.body.appendChild(ifr);
+    });
+    B.ready.catch(function () { B.ready = null; });
+    return B.ready;
+  }
   async function api(action, payload, opt) {
     opt = opt || {};
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, opt.timeout || 90000);
-    try {
-      var body = Object.assign({ action: action, token: S.token }, payload || {});
-      var res = await fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(body), signal: ctrl.signal, redirect: 'follow' });
-      var j = await res.json();
-      if (!j.ok) {
-        if (/^AUTH:/.test(j.error || '')) { showLogin(); throw new Error(j.error.replace(/^AUTH:\s*/, '')); }
-        throw new Error(j.error || '通信エラー');
-      }
-      return j.data;
-    } catch (e) {
-      if (e.name === 'AbortError') throw new Error('サーバーの応答がありません（タイムアウト）');
-      throw e;
-    } finally { clearTimeout(timer); }
+    await connectBridge();
+    return new Promise(function (resolve, reject) {
+      var id = ++B.seq;
+      var t = setTimeout(function () { delete B.pending[id]; reject(new Error('サーバーの応答がありません（タイムアウト）')); }, opt.timeout || 120000);
+      B.pending[id] = { resolve: resolve, reject: reject, t: t };
+      B.port.postMessage({ id: id, action: action, payload: payload || {} });
+    });
   }
 
-  // ---------------- ログイン ----------------
-  function parseToken(t) {
+  // ---------------- ログイン確認 ----------------
+  async function initAuth() {
+    $('#login').hidden = false; $('#loginMsg').textContent = 'TBMのGoogleアカウントを確認しています…'; $('#btnLogin').hidden = true;
     try {
-      var p = t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
-      p += '==='.slice((p.length + 3) % 4);
-      var bin = atob(p), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return JSON.parse(new TextDecoder().decode(bytes));
-    } catch (e) { return null; }
+      var r = await connectBridge();
+      S.email = r.email; $('#me').textContent = r.email;
+      $('#login').hidden = true;
+      return true;
+    } catch (e) {
+      var denied = /^DENIED:/.test(e.message);
+      $('#loginMsg').textContent = denied
+        ? 'このアプリはTBMのアカウント（@tb-m.com）で使えます。現在のGoogleアカウント（' + e.message.slice(7) + '）では利用できません。'
+        : 'TBMのGoogleアカウントを確認できませんでした。下のボタンでGoogleにログインしてから、この画面を再読み込みしてください。（Chromeなどで、サードパーティCookieがブロックされていると確認できません）';
+      $('#btnLogin').hidden = false;
+      return false;
+    }
   }
-  function initAuth() {
-    var m = location.hash.match(/token=([^&]+)/);
-    if (m) {
-      S.token = decodeURIComponent(m[1]); store('lh_token', S.token);
-      history.replaceState(null, '', location.pathname + location.search);
-    } else S.token = store('lh_token');
-    var info = S.token && parseToken(S.token);
-    if (!info || !info.x || info.x < Date.now() + 5 * 60 * 1000) { showLogin(); return false; }
-    S.email = info.e; $('#me').textContent = info.e;
-    return true;
-  }
-  function showLogin() { $('#login').hidden = false; }
-  $('#btnLogin').onclick = function () {
-    if (!CFG.LOGIN_URL) { toast('ログインURLが未設定です'); return; }
-    location.href = CFG.LOGIN_URL + '?r=' + encodeURIComponent(location.origin + location.pathname);
-  };
+  $('#btnLogin').onclick = function () { window.open(CFG.GAS_URL, '_blank', 'noopener'); };
+  $('#btnRetry').onclick = function () { location.reload(); };
 
   // ---------------- 表示: ステータス ----------------
   function setStatus(kind, text) {
@@ -560,7 +580,7 @@
   emptyPreview();
   renderStage();
   if (!window.RTCPeerConnection || !navigator.mediaDevices) toast('このブラウザは音声会話に対応していません。Chromeなどの最新ブラウザで開いてください。', 9000);
-  if (initAuth()) restore();
+  initAuth().then(function (ok) { if (ok) restore(); });
   // 動作確認用
   window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration };
 })();

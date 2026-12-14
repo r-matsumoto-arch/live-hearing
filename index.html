@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=1">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <header class="top">
@@ -80,8 +80,9 @@
 <div class="overlay" id="login" hidden>
   <div class="sheet">
     <h2>Live要件ヒアリング</h2>
-    <p>TBMのGoogleアカウント（@tb-m.com）で確認してから使います。ボタンを押すとGoogleの確認画面に移動し、自動でこの画面に戻ります。</p>
-    <button class="cta" id="btnLogin">TBMアカウントでログイン</button>
+    <p id="loginMsg">TBMのGoogleアカウントを確認しています…</p>
+    <button class="cta" id="btnLogin" hidden>Googleにログイン（新しいタブ）</button>
+    <button class="ghost" id="btnRetry" style="margin-top:10px">再読み込み</button>
   </div>
 </div>
 <div class="overlay" id="histBox" hidden>
@@ -94,9 +95,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=1"></script>
-<script src="shared.js?v=1"></script>
-<script src="preview.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="config.js?v=2"></script>
+<script src="shared.js?v=2"></script>
+<script src="preview.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

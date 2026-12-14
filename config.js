@@ -1,7 +1,4 @@
-// デプロイ後に設定するURL（GASのウェブアプリURL）
+// GAS（ウェブアプリ）のURL。TBM内の全員がアクセスできるデプロイを指定する
 window.APP_CONFIG = {
-  // TBMアカウント限定のデプロイ（ログイン用）
-  LOGIN_URL: '',
-  // 「全員」向けのデプロイ（API。トークンで保護）
-  API_URL: ''
+  GAS_URL: 'https://script.google.com/a/macros/tb-m.com/s/AKfycbwKwo-w9BrlQByywSrm5IGerjNUgw6jmObaaTDzq7-AwaVyU6llGI7vAlT8Ey3-HdNk/exec'
 };
