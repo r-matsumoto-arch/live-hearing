@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -37,7 +37,7 @@
         </ol>
         <div class="opts">
           <label>ライブの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
-          <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（速い）</option><option value="high" selected>高</option><option value="xhigh">最高（時間がかかる）</option></select></label>
+          <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（数分）</option><option value="high" selected>高（7分前後）</option><option value="xhigh">最高（10分以上）</option></select></label>
         </div>
         <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>会話をはじめる</button>
         <div class="note">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
@@ -95,9 +95,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=3"></script>
-<script src="shared.js?v=3"></script>
-<script src="preview.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="shared.js?v=4"></script>
+<script src="preview.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

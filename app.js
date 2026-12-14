@@ -501,7 +501,7 @@
     if (g.stage === 'live' && !S.draft) spans[0].className = S.ready ? 'now' : '';
     var t = '';
     if (g.stage === 'live') t = S.draftBusy ? '<b>ライブ下書き</b>　GPT-6 Luna が会話を整理しています…' : (S.draft ? '<b>ライブ下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>ライブ下書き</b>　会話が始まると、ここに資料が育っていきます');
-    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を推論中</b>　（' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ: ' + ({ medium: '標準', high: '高', xhigh: '最高' }[$('#effort').value] || '') + '）';
+    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を推論中</b>　' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。その間も会話を続けられます';
     else if (g.stage === 'build') t = '<b>Googleスライドとドキュメントを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成中');
     else if (g.stage === 'done') t = '<b>完成</b>　右上のボタンからGoogleスライド・ドキュメントを開けます';
     else if (g.stage === 'error') t = '<b>エラー</b>　' + Preview.esc(g.error || '') + '（「資料を作成」で再実行できます）';
