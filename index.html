@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live要件ヒアリング</title>
+<meta name="description" content="AIと話すだけで、要件定義書と業務フロー図解スライドができる社内ツール（GPT-Live × GPT-6.3 Astra）">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M5 10v4M9.5 6v12M14.5 8v8M19 10.5v3"/></svg></span><span class="t">Live 要件ヒアリング</span></div>
+  <span class="pill h" id="status">未接続</span>
+  <nav class="mtabs" aria-label="表示の切り替え"><button data-pane="chat" class="on">会話</button><button data-pane="docs">資料<span class="dot" id="dot" hidden></span></button></nav>
+  <span class="grow"></span>
+  <span class="meta u" id="usage"></span>
+  <button class="ghost" id="btnNew">新しく始める</button>
+  <button class="ghost" id="btnHistory">履歴</button>
+  <span class="me" id="me"></span>
+</header>
+
+<main id="main" data-pane="chat">
+  <section class="chat" aria-label="会話">
+    <div class="chat-head"><div class="av">L</div><div><b>ライブ</b><small>GPT-Live 1.1 ・ 業務ヒアリング担当</small></div></div>
+    <div class="msgs" id="msgs" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <h2>話すだけで、要件定義書と図解スライドができる</h2>
+        <p>業務の困りごとや「こうなったら楽なのに」を、AIのライブに話しかけてください。</p>
+        <ol class="steps">
+          <li><i>1</i><span>困っていること・やりたいことを、思いつくまま話す</span></li>
+          <li><i>2</i><span>ライブが質問しながら整理。資料の下書きがその場で育っていく</span></li>
+          <li><i>3</i><span>終わりごろ、GPT-6.3 Astraが要件定義書とスライドを仕上げる</span></li>
+        </ol>
+        <div class="opts">
+          <label>ライブの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
+          <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（速い）</option><option value="high" selected>高</option><option value="xhigh">最高（時間がかかる）</option></select></label>
+        </div>
+        <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>会話をはじめる</button>
+        <div class="note">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
+      </div>
+    </div>
+    <div class="composer">
+      <div class="ctrl">
+        <div class="orb idle" id="orb" aria-hidden="true"></div>
+        <div class="state" id="stateText"><b>待機中</b>「会話をはじめる」を押してください</div>
+        <button class="round" id="btnMute" title="マイクをミュート" aria-label="マイクをミュート" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="gen" id="btnGen" disabled title="今の会話から要件定義書とスライドを作成"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>資料を作成</span></button>
+        <button class="end" id="btnEnd" hidden>終了</button>
+      </div>
+      <form class="txt" id="form" autocomplete="off">
+        <input id="txt" placeholder="テキストでも話しかけられます" aria-label="テキストで入力" enterkeyhint="send">
+        <button class="send" id="btnSend" aria-label="送信" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5l2.5 7L15 12l-9.5 1.5z"/></svg></button>
+      </form>
+    </div>
+  </section>
+
+  <section class="docs" aria-label="資料">
+    <div class="dhead">
+      <div class="seg" role="tablist"><button class="on" data-view="slides" role="tab">スライド</button><button data-view="doc" role="tab">ドキュメント</button></div>
+      <span class="grow"></span>
+      <a class="open" id="openSlides" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleスライドで開く</a>
+      <a class="open" id="openDoc" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleドキュメントで開く</a>
+    </div>
+    <div class="stage">
+      <div class="track" id="track"><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="stxt"><span id="stageText"><b>ライブ下書き</b>　会話が始まると、ここに資料が育っていきます</span><span id="stageTime"></span></div>
+      <div class="cov" id="cov"></div>
+    </div>
+    <div class="dbody" id="dbody">
+      <div class="slides" id="slides"></div>
+      <article class="paper" id="doc" hidden></article>
+    </div>
+  </section>
+</main>
+
+<div class="overlay" id="login" hidden>
+  <div class="sheet">
+    <h2>Live要件ヒアリング</h2>
+    <p>TBMのGoogleアカウント（@tb-m.com）で確認してから使います。ボタンを押すとGoogleの確認画面に移動し、自動でこの画面に戻ります。</p>
+    <button class="cta" id="btnLogin">TBMアカウントでログイン</button>
+  </div>
+</div>
+<div class="overlay" id="histBox" hidden>
+  <div class="sheet">
+    <h2>これまでに作った資料</h2>
+    <ul class="hist" id="histList"></ul>
+    <button class="ghost" id="histClose">閉じる</button> <button class="ghost" id="btnNew2">新しく始める</button>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<audio id="remote" autoplay playsinline></audio>
+
+<script src="config.js?v=1"></script>
+<script src="shared.js?v=1"></script>
+<script src="preview.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
