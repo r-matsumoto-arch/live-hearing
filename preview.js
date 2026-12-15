@@ -23,7 +23,7 @@ var Preview = (function () {
     var vi = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[p.valign || 'top'];
     var inset = p.shape === 'diamond' ? 'padding:3.6px ' + (p.w * 0.18) + 'px' : 'padding:3.6px 7.2px';
     return '<foreignObject x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '"><div xmlns="http://www.w3.org/1999/xhtml" style="box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:' + vi + ';' + inset + ';overflow:hidden">' +
-      '<div style="font-size:' + (p.size || 12) + 'px;line-height:1.38;color:' + (p.color || PAL.ink) + ';font-weight:' + (p.bold ? 700 : 400) + ';text-align:' + (p.align || 'left') + ';white-space:pre-wrap;overflow-wrap:anywhere;align-self:stretch">' + esc(p.text) + '</div></div></foreignObject>';
+      '<div style="font-size:' + (p.size || 12) + 'px;line-height:' + LH.LINE + ';color:' + (p.color || PAL.ink) + ';font-weight:' + (p.bold ? 700 : 400) + ';text-align:' + (p.align || 'left') + ';white-space:pre-wrap;overflow-wrap:anywhere;align-self:stretch">' + esc(p.text) + '</div></div></foreignObject>';
   }
   function site(b, i) {
     if (b.shape === 'ellipse' || true) {
@@ -40,7 +40,7 @@ var Preview = (function () {
     var hz = function (i) { return i === 1 || i === 3; };
     if (hz(p.fs) && hz(p.ts)) { var mx = (s[0] + e[0]) / 2; d = 'M' + s + ' H' + mx + ' V' + e[1] + ' H' + e[0]; }
     else if (!hz(p.fs) && !hz(p.ts)) {
-      if (p.fs === p.ts) { var ly = p.fs === 2 ? Math.max(s[1], e[1]) + 10 : Math.min(s[1], e[1]) - 10; d = 'M' + s + ' V' + ly + ' H' + e[0] + ' V' + e[1]; }
+      if (p.fs === p.ts) { var ly = p.fs === 2 ? Math.max(s[1], e[1]) + 12 : Math.min(s[1], e[1]) - 12; d = 'M' + s + ' V' + ly + ' H' + e[0] + ' V' + e[1]; }
       else { var my = (s[1] + e[1]) / 2; d = 'M' + s + ' V' + my + ' H' + e[0] + ' V' + e[1]; }
     }
     else if (hz(p.fs)) d = 'M' + s + ' H' + e[0] + ' V' + e[1];
@@ -48,25 +48,46 @@ var Preview = (function () {
     var out = '<path d="' + d + '" fill="none" stroke="' + (p.color || '#888') + '" stroke-width="' + (p.sw || 1) + '"' + (p.arrow ? ' marker-end="url(#ah)"' : '') + '/>';
     if (p.label) {
       var lx = (s[0] + e[0]) / 2, ly2 = (s[1] + e[1]) / 2;
-      out += textFO({ x: lx - 40, y: ly2 - 16, w: 80, h: 14, text: p.label, size: 7, color: PAL.sub, align: 'center', valign: 'middle' });
+      out += textFO({ x: lx - 45, y: ly2 - 22, w: 90, h: 20, text: p.label, size: 12, color: PAL.sub, align: 'center', valign: 'middle' });
     }
     return out;
   }
   function tableFO(p) {
-    var html = '<table style="border-collapse:collapse;width:' + p.colW.reduce(function (a, b) { return a + b; }, 0) + 'px;table-layout:fixed;font-size:' + p.size + 'px;line-height:1.35">';
+    var tw = p.colW.reduce(function (a, b) { return a + b; }, 0), th = p.rowH.reduce(function (a, b) { return a + b; }, 0);
+    var html = '<table style="border-collapse:collapse;width:' + tw + 'px;table-layout:fixed;line-height:1.4">';
     html += '<colgroup>' + p.colW.map(function (w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup>';
     p.rows.forEach(function (r, i) {
       var hd = p.header && i === 0;
       html += '<tr>' + r.map(function (c, j) {
-        return '<td style="border:0.6px solid #D5DCE5;padding:3px 6px;vertical-align:middle;height:' + (p.rowH - 1) + 'px;' + (hd ? 'background:' + PAL.primary + ';color:#fff;font-weight:700' : (i % 2 ? '' : 'background:#F7F9FB')) + (j === 0 || j === r.length - 1 ? ';text-align:center' : '') + ';overflow:hidden">' + esc(c) + '</td>';
+        var st = 'box-sizing:border-box;border:0.75px solid ' + PAL.sep + ';padding:3.6px 7.2px;vertical-align:middle;height:' + (p.rowH[i] - 1) + 'px;font-size:' + (hd ? p.hsize : p.size) + 'px;';
+        if (hd) st += 'background:' + PAL.navy + ';color:#fff;font-weight:700;';
+        else st += 'background:' + (i % 2 ? '#FFFFFF' : PAL.card) + ';color:' + (j === 0 && p.firstColBold ? PAL.navy : PAL.ink) + ';' + (j === 0 && p.firstColBold ? 'font-weight:700;' : '');
+        if (p.center.indexOf(j) >= 0) st += 'text-align:center;';
+        return '<td style="' + st + 'overflow:hidden">' + esc(c) + '</td>';
       }).join('') + '</tr>';
     });
     html += '</table>';
-    return '<foreignObject x="' + p.x + '" y="' + p.y + '" width="' + (LH.W - p.x) + '" height="' + (LH.H - p.y - 20) + '"><div xmlns="http://www.w3.org/1999/xhtml" style="color:' + PAL.ink + '">' + html + '</div></foreignObject>';
+    return '<foreignObject x="' + p.x + '" y="' + p.y + '" width="' + (tw + 2) + '" height="' + (th + 2) + '"><div xmlns="http://www.w3.org/1999/xhtml">' + html + '</div></foreignObject>';
   }
-  function sceneSVG(scene) {
-    var map = {}, bg = '#FFFFFF';
-    scene.prims.forEach(function (p) { if (p.id) map[p.id] = p; if (p.t === 'bg') bg = p.fill; });
+  var DEFS = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="' + PAL.sub + '"/></marker>' +
+    '<linearGradient id="cv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#03112A"/><stop offset="0.6" stop-color="#0A2E6E"/><stop offset="1" stop-color="#1D5FD0"/></linearGradient></defs>';
+  function svgOpen(label) {
+    return '<svg viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" font-family="Arial, \'Noto Sans JP\', sans-serif" role="img" aria-label="' + esc(label) + '">' + DEFS;
+  }
+  function sceneSVG(scene, pageNo) {
+    // 表紙・終表紙はテンプレートの雰囲気だけ再現（実物はGoogleスライドのサムネイルに差し替わる）
+    if (scene.kind === 'cover') {
+      return svgOpen('表紙') + '<rect width="960" height="540" fill="url(#cv)"/>' +
+        '<rect x="0" y="300" width="716" height="196" rx="6" fill="#fff"/>' +
+        textFO({ x: 16, y: 306, w: 681, h: 40, text: '株式会社TBM', size: 22, bold: true, color: '#111' }) +
+        textFO({ x: 16, y: 340, w: 681, h: 102, text: scene.title, size: scene.titleSize || 40, bold: true, color: '#111' }) + '</svg>';
+    }
+    if (scene.kind === 'end') {
+      return svgOpen('終表紙') + '<rect width="960" height="540" fill="url(#cv)"/>' +
+        '<text x="915" y="533" font-size="8" fill="#fff" text-anchor="end">© TBM Co., Ltd.</text></svg>';
+    }
+    var map = {};
+    scene.prims.forEach(function (p) { if (p.id) map[p.id] = p; });
     var back = '', front = '', conns = '', seenFront = false;
     scene.prims.forEach(function (p) {
       if (p.id) seenFront = true;
@@ -78,10 +99,13 @@ var Preview = (function () {
       else if (p.t === 'table') out = tableFO(p);
       if (seenFront) front += out; else back += out;
     });
+    var head = textFO({ x: 27, y: 29, w: 420, h: 22, text: scene.chapter, size: 12, color: '#3A3A3A' }) +
+      textFO({ x: 27, y: 52, w: 907, h: 44, text: scene.title, size: 26, bold: true, color: PAL.navy, valign: 'middle' }) +
+      (scene.lead ? textFO({ x: 27, y: 98, w: 907, h: 35, text: scene.lead, size: 18, bold: true, color: '#111', valign: 'middle' }) : '');
+    var foot = '<text x="860" y="510" font-size="8" fill="#333" text-anchor="end">© TBM Co., Ltd.</text>' +
+      (pageNo ? '<text x="924" y="510" font-size="10" fill="#333" text-anchor="end">' + pageNo + '</text>' : '');
     // 重なり順: 背景（レーン等）→ 接続線 → 箱・文字（Googleスライド側と同じ）
-    return '<svg viewBox="0 0 720 405" xmlns="http://www.w3.org/2000/svg" font-family="\'Noto Sans JP\', sans-serif" role="img" aria-label="' + esc(scene.title) + '">' +
-      '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7B879A"/></marker></defs>' +
-      '<rect width="720" height="405" fill="' + bg + '"/>' + back + conns + front + '</svg>';
+    return svgOpen(scene.title) + '<rect width="960" height="540" fill="#fff"/>' + head + back + conns + front + foot + '</svg>';
   }
 
   // ---------- ドキュメント ----------
@@ -103,11 +127,10 @@ var Preview = (function () {
   function docHTML(spec, opt) {
     spec = spec || {}; opt = opt || {};
     var A = LH.arr, C = LH.clean;
-    var req = spec.requester || {};
     var h = '';
-    h += '<h1>【要件定義書】' + esc(spec.project_title || '（タイトル未定）') + '</h1>';
+    h += '<h1>' + esc(C(spec.project_name) || C(spec.project_title) || '（プロジェクト名未定）') + '　要件定義書</h1>';
     if (C(spec.one_liner)) h += '<p class="lead">' + esc(spec.one_liner) + '</p>';
-    h += table(['項目', '内容'], [['作成日', opt.date || ''], ['ヒアリング対象', [C(req.department), C(req.name)].filter(Boolean).join(' ')], ['作成方法', 'GPT-Live による音声ヒアリング → GPT-6.3 Astra による要件整理'], ['状態', opt.final ? '最終版' : 'ライブ下書き（会話に合わせて更新中）']]);
+    h += table(['項目', '内容'], [['作成日', opt.date || ''], ['対象部門', C(spec.target_department)], ['状態', opt.final ? '確定版' : '下書き（会話に合わせて更新中）'], ['表記', '「（仮）」は推定、「（提案）」は提案事項で、関係者の確認が必要です']]);
     h += '<h2>1. 概要と背景</h2>' + (C(spec.background) ? '<p>' + esc(spec.background) + '</p>' : '<p class="tbd">（未確認）</p>');
     h += '<h2>2. 目的・ゴール</h2>' + li(spec.goals);
     h += '<h3>KPI</h3>' + table(['指標', '現状', '目標'], A(spec.kpis).map(function (k) { return [C(k && k.name), C(k && k.current), C(k && k.target)]; }));

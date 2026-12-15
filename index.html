@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Live要件ヒアリング</title>
-<meta name="description" content="AIと話すだけで、要件定義書と業務フロー図解スライドができる社内ツール（GPT-Live × GPT-6.3 Astra）">
+<title>リアルタイム要件ヒアリングAI</title>
+<meta name="description" content="株式会社TBM社内向け: AIと話すだけで、要件定義書と業務フロー図解スライドができるツール">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M5 10v4M9.5 6v12M14.5 8v8M19 10.5v3"/></svg></span><span class="t">Live 要件ヒアリング</span></div>
+  <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M5 10v4M9.5 6v12M14.5 8v8M19 10.5v3"/></svg></span><span class="t">リアルタイム要件ヒアリングAI</span></div>
   <span class="pill h" id="status">未接続</span>
   <nav class="mtabs" aria-label="表示の切り替え"><button data-pane="chat" class="on">会話</button><button data-pane="docs">資料<span class="dot" id="dot" hidden></span></button></nav>
   <span class="grow"></span>
@@ -25,22 +25,36 @@
 
 <main id="main" data-pane="chat">
   <section class="chat" aria-label="会話">
-    <div class="chat-head"><div class="av">L</div><div><b>ライブ</b><small>GPT-Live 1.1 ・ 業務ヒアリング担当</small></div></div>
+    <div class="chat-head"><div class="av">AI</div><div><b>ヒアリングAI</b><small>GPT-Live 1.1 ・ 業務の困りごとを聞き取ります</small></div></div>
     <div class="msgs" id="msgs" aria-live="polite">
       <div class="welcome" id="welcome">
         <h2>話すだけで、要件定義書と図解スライドができる</h2>
-        <p>業務の困りごとや「こうなったら楽なのに」を、AIのライブに話しかけてください。</p>
+        <p>業務の困りごとや「こうなったら楽なのに」を、ヒアリングAIに話しかけてください。株式会社TBMの社内専用です。</p>
         <ol class="steps">
           <li><i>1</i><span>困っていること・やりたいことを、思いつくまま話す</span></li>
-          <li><i>2</i><span>ライブが質問しながら整理。資料の下書きがその場で育っていく</span></li>
-          <li><i>3</i><span>終わりごろ、GPT-6.3 Astraが要件定義書とスライドを仕上げる</span></li>
+          <li><i>2</i><span>AIが質問しながら整理。資料の下書きがその場で育っていく</span></li>
+          <li><i>3</i><span>終わりごろ、要件定義書とTBMテンプレートのスライド（PPTX付き）を仕上げる</span></li>
         </ol>
+        <div class="mode" id="modeSeg" role="group" aria-label="使う場面">
+          <button class="on" data-mode="face" aria-pressed="true"><b>対面・1対1</b><small>このPCのマイクで話す</small></button>
+          <button data-mode="meet" aria-pressed="false"><b>Google Meet 会議</b><small>オンライン会議にAIを呼ぶ</small></button>
+        </div>
+        <div class="guide" id="meetGuide" hidden>
+          <b>Meetの会議で使う手順（PCのChrome）</b>
+          <ol>
+            <li>Meetの会議に、このPCのChromeで参加しておく（ヘッドホン推奨）</li>
+            <li>下のボタンを押し、共有の画面で「Chromeタブ」→ Meetのタブを選び、<b>「タブの音声も共有する」をオン</b>にする（AIが参加者の声を聞けるようになります）</li>
+            <li>Meetの「画面を共有」→「タブ」でこのアプリのタブを選び、<b>「タブの音声も共有する」をオン</b>にする（参加者にAIの声と資料ができていく様子が届きます）</li>
+          </ol>
+          <small>AIは「ヒアリングAI」と呼びかけられたときや、話の切れ目で質問します。話者は音量から「あなた／参加者」を推定して表示します。</small>
+        </div>
         <div class="opts">
-          <label>ライブの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
+          <label>AIの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
           <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（数分）</option><option value="high" selected>高（7分前後）</option><option value="xhigh">最高（10分以上）</option></select></label>
         </div>
-        <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>会話をはじめる</button>
-        <div class="note">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
+        <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="btnStartLabel">会話をはじめる</span></button>
+        <div class="note" id="faceNote">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
+        <button class="link" id="btnDemo">サンプル音声で試す（マーケティング部のAI推進施策を自動でヒアリング）</button>
       </div>
     </div>
     <div class="composer">
@@ -63,11 +77,12 @@
       <div class="seg" role="tablist"><button class="on" data-view="slides" role="tab">スライド</button><button data-view="doc" role="tab">ドキュメント</button></div>
       <span class="grow"></span>
       <a class="open" id="openSlides" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleスライドで開く</a>
+      <a class="open" id="openPptx" href="#" target="_blank" rel="noopener" aria-disabled="true" hidden>PPTX</a>
       <a class="open" id="openDoc" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleドキュメントで開く</a>
     </div>
     <div class="stage">
       <div class="track" id="track"><span></span><span></span><span></span><span></span><span></span></div>
-      <div class="stxt"><span id="stageText"><b>ライブ下書き</b>　会話が始まると、ここに資料が育っていきます</span><span id="stageTime"></span></div>
+      <div class="stxt"><span id="stageText"><b>下書き</b>　会話が始まると、ここに資料が育っていきます</span><span id="stageTime"></span></div>
       <div class="cov" id="cov"></div>
     </div>
     <div class="dbody" id="dbody">
@@ -79,7 +94,7 @@
 
 <div class="overlay" id="login" hidden>
   <div class="sheet">
-    <h2>Live要件ヒアリング</h2>
+    <h2>リアルタイム要件ヒアリングAI</h2>
     <p id="loginMsg">TBMのGoogleアカウントを確認しています…</p>
     <button class="cta" id="btnLogin" hidden>Googleにログイン（新しいタブ）</button>
     <button class="ghost" id="btnRetry" style="margin-top:10px">再読み込み</button>
@@ -95,9 +110,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=4"></script>
-<script src="shared.js?v=4"></script>
-<script src="preview.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="shared.js?v=5"></script>
+<script src="preview.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
