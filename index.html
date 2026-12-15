@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
 <header class="top">
@@ -25,15 +25,15 @@
 
 <main id="main" data-pane="chat">
   <section class="chat" aria-label="会話">
-    <div class="chat-head"><div class="av">AI</div><div><b>ヒアリングAI</b><small>GPT-Live 1.1 ・ 業務の困りごとを聞き取ります</small></div></div>
+    <div class="chat-head"><div class="av">AI</div><div><b>ヒアリングAI</b><small>GPT-Live 1.1</small></div></div>
     <div class="msgs" id="msgs" aria-live="polite">
       <div class="welcome" id="welcome">
         <h2>話すだけで、要件定義書と図解スライドができる</h2>
-        <p>業務の困りごとや「こうなったら楽なのに」を、ヒアリングAIに話しかけてください。株式会社TBMの社内専用です。</p>
+        <p>業務の困りごとや「こうなったら楽なのに」を、ヒアリングAIに話しかけてください。</p>
         <ol class="steps">
           <li><i>1</i><span>困っていること・やりたいことを、思いつくまま話す</span></li>
           <li><i>2</i><span>AIが質問しながら整理。資料の下書きがその場で育っていく</span></li>
-          <li><i>3</i><span>終わりごろ、要件定義書とTBMテンプレートのスライド（PPTX付き）を仕上げる</span></li>
+          <li><i>3</i><span>終わりごろ、要件定義書とTBMテンプレートのスライドを仕上げる</span></li>
         </ol>
         <div class="mode" id="modeSeg" role="group" aria-label="使う場面">
           <button class="on" data-mode="face" aria-pressed="true"><b>対面・1対1</b><small>このPCのマイクで話す</small></button>
@@ -49,13 +49,11 @@
           <small>AIは話さず、あいさつもしません。会議を黙って聞き、資料の下書きを右側に作ります。話者は音量から「あなた／参加者」を推定して表示します。資料ができていく様子を見せたいときだけ、Meetでこのタブを画面共有してください（音声の共有は不要）。</small>
         </div>
         <div class="opts">
-          <label>AIの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
+          <label>AIの声<select id="voice"><option value="shida">男性</option><option value="harema" selected>女性1</option><option value="marin">女性2</option></select></label>
           <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（数分）</option><option value="high" selected>高（7分前後）</option><option value="xhigh">最高（10分以上）</option></select></label>
-          <label class="check"><input type="checkbox" id="headphones"><span>ヘッドホン・イヤホンで話す<small>AIが話している間も、あなたの声を拾いやすくなります（スピーカーで使うときはオフ）</small></span></label>
+          <label class="check"><input type="checkbox" id="headphones"><span>ヘッドホン・イヤホンで話す</span></label>
         </div>
         <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="btnStartLabel">会話をはじめる</span></button>
-        <div class="note" id="faceNote">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
-        <button class="link" id="btnDemo">サンプル音声で試す（マーケティング部のAI推進施策を自動でヒアリング）</button>
       </div>
     </div>
     <div class="composer">
@@ -83,7 +81,7 @@
     </div>
     <div class="stage">
       <div class="track" id="track"><span></span><span></span><span></span><span></span><span></span></div>
-      <div class="stxt"><span id="stageText"><b>下書き</b>　会話が始まると、ここに資料が育っていきます</span><span id="stageTime"></span></div>
+      <div class="stxt"><span id="stageText"><b>下書き</b></span><span id="stageTime"></span></div>
       <div class="cov" id="cov"></div>
     </div>
     <div class="dbody" id="dbody">
@@ -111,9 +109,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=14"></script>
-<script src="shared.js?v=14"></script>
-<script src="preview.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="shared.js?v=15"></script>
+<script src="preview.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

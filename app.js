@@ -583,13 +583,13 @@
       S.mode = b.dataset.mode;
       document.querySelectorAll('#modeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       $('#meetGuide').hidden = S.mode !== 'meet';
-      $('#faceNote').hidden = S.mode === 'meet';
       $('#btnStartLabel').textContent = S.mode === 'meet' ? 'Meetの会議の聞き取りをはじめる' : '会話をはじめる';
       $('#voice').closest('label').hidden = S.mode === 'meet';
     };
   });
   $('#btnStart').onclick = function () { connect(false); };
-  $('#btnDemo').onclick = function () {
+  // サンプル音声での自動検証（画面のボタンは無し。開発者がコンソールから window.__lh.demo() で起動する）
+  function startDemo() {
     if (S.pc) return;
     S.mode = 'demo';
     S.demo = { max: 12, turns: [], cur: null, stopped: false };
@@ -815,7 +815,7 @@
     spans.forEach(function (s, i) { s.className = idx < 0 ? '' : (i < idx || g.stage === 'done' ? 'done' : (i === idx ? 'now' : '')); });
     if (g.stage === 'live' && !S.draft) spans[0].className = S.ready ? 'now' : '';
     var t = '';
-    if (g.stage === 'live') t = S.draftBusy ? '<b>下書き</b>　会話の内容を整理しています…' : (S.draft ? '<b>下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>下書き</b>　会話が始まると、ここに資料が育っていきます');
+    if (g.stage === 'live') t = S.draftBusy ? '<b>下書き</b>　会話の内容を整理しています…' : (S.draft ? '<b>下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>下書き</b>');
     else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。その間も会話を続けられます';
     else if (g.stage === 'build') t = '<b>TBMテンプレートでスライドを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成中');
     else if (g.stage === 'finish') t = '<b>仕上げ</b>　見本ページの削除・構成チェック・PowerPoint（PPTX）の書き出し中';
@@ -898,5 +898,5 @@
   if (!window.RTCPeerConnection || !navigator.mediaDevices) toast('このブラウザは音声会話に対応していません。Chromeなどの最新ブラウザで開いてください。', 9000);
   initAuth().then(function (ok) { if (ok) restore(); });
   // 動作確認用
-  window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration, connect: connect, endSession: endSession };
+  window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration, connect: connect, endSession: endSession, demo: startDemo };
 })();
