@@ -886,6 +886,7 @@
       S.gen.buildSec = Math.round((Date.now() - t2) / 1000);
       S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist();
       var title = LH.clean(spec.project_name) || spec.project_title || '要件定義';
+      if (!S.ready) setState('資料ができあがりました', '右上の「Googleスライドを開く」「Googleドキュメントを開く」から開けます');
       notifyDone('資料ができあがりました。「' + title + '」の要件定義書とスライドを、画面右上のボタンから開けます。');
       sysMsg('資料が完成しました：' + title + '（スライド ' + (fin.pages || scenes.length) + 'ページ）');
       var memo = S.demo && S.demo.summary ? JSON.stringify({ demo: S.demo.summary, delegated: !!S.demo.delegated }) : '';
@@ -894,6 +895,7 @@
       console.error(e);
       S.gen.stage = 'error'; S.gen.error = e.message; S.gen.running = false; renderStage();
       toast('資料の作成でエラー：' + e.message, 9000);
+      if (!S.ready) setState('資料の作成でエラーが起きました', '「資料をもう一度作成する」を押してください');
       notifyDone('すみません、資料の作成中にエラーが起きました。画面の「資料をもう一度作成する」を押してください。');
       var rb = document.createElement('div'); rb.className = 'sys';
       rb.innerHTML = '<button class="cta" style="max-width:280px;margin:0 auto">資料をもう一度作成する</button>';

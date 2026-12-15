@@ -146,12 +146,12 @@ var LH = (function () {
     geometry: function (L, x, y, w, h, labelW) {
       var n = Math.max(1, L.lanes.length), laneH = h / n;
       var areaX = x + labelW, areaW = w - labelW, colW = areaW / L.cols;
-      var bw = Math.min(colW * 0.86, 150), bh = Math.min(laneH * 0.7, 54);
+      var bw = Math.min(colW * 0.9, 150), bh = Math.min(laneH * 0.82, 56); // 箱を大きめにして、ラベルを省略せず2行で収める
       var lanes = L.lanes.map(function (name, i) { return { name: name, x: x, y: y + i * laneH, w: w, h: laneH }; });
       var map = {};
       var nodes = L.nodes.map(function (nd) {
         var cx = areaX + colW * (nd.col + 0.5), cy = y + laneH * (nd.laneIndex + 0.5);
-        var ww = nd.kind === 'decision' ? Math.min(bw * 1.1, 160) : bw, hh = nd.kind === 'decision' ? Math.min(bh * 1.35, laneH * 0.92) : bh;
+        var ww = nd.kind === 'decision' ? Math.min(bw * 1.1, 160) : bw, hh = nd.kind === 'decision' ? Math.min(bh * 1.2, laneH * 0.94) : bh;
         var g = { id: nd.id, x: cx - ww / 2, y: cy - hh / 2, w: ww, h: hh, cx: cx, cy: cy };
         for (var k in nd) if (!(k in g)) g[k] = nd[k];
         map[nd.id] = g; return g;
