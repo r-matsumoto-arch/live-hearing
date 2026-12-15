@@ -532,7 +532,7 @@
   $('#btnDemo').onclick = function () {
     if (S.pc) return;
     S.mode = 'demo';
-    S.demo = { max: 9, turns: [], cur: null, stopped: false };
+    S.demo = { max: 12, turns: [], cur: null, stopped: false };
     toast('サンプル音声（AIの合成音声）で、TBMマーケティング部のヒアリングを自動で再現します', 6000);
     connect(false);
   };
