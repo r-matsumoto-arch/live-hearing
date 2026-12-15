@@ -285,7 +285,9 @@
       } else {
         // getDisplayMedia はクリック直後に呼ぶ（マイクの許可より先に）
         if (S.mode === 'meet' && !(S.meet && S.meet.getAudioTracks()[0] && S.meet.getAudioTracks()[0].readyState === 'live')) S.meet = await captureMeet();
-        var mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        // ヘッドホン利用時はエコー除去を切る（AIの声と重なってもあなたの声が削られにくくなる）
+        var hp = $('#headphones') && $('#headphones').checked;
+        var mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: !hp, noiseSuppression: true, autoGainControl: true } });
         S.mic = mic;
         if (S.mode === 'meet') input = mixInputs(mic, S.meet);
         else { input = mic; S.an_user = analyser(ctx().createMediaStreamSource(mic)); }
@@ -376,6 +378,8 @@
     $('#remote').srcObject = null;
     $('#btnMute').disabled = true; $('#btnSend').disabled = true; $('#btnEnd').hidden = true;
     $('#orb').className = 'orb idle';
+    S.muted = false; $('#btnMute').classList.remove('on'); $('#btnMute').setAttribute('aria-pressed', 'false'); $('#muteLabel').textContent = 'ミュート';
+    $('#remote').volume = 1;
   }
   function stopMeet() {
     try { S.meet && S.meet.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { }
@@ -420,6 +424,16 @@
       startMeter._raf = requestAnimationFrame(loop);
     })();
   }
+
+  // あなたが話し始めたら、AIの声を一時的に小さくする（話をさえぎりやすくし、マイクへの回り込みも減らす）
+  var duck = { hot: 0, quietSince: 0, on: false };
+  setInterval(function () {
+    if (!S.ready || !S.an_user || !S.an_ai || S.mode === 'demo') return;
+    var u = S.muted ? 0 : level(S.an_user), a = level(S.an_ai), now = Date.now(), el = $('#remote');
+    if (u > 0.15 && a > 0.03) { duck.hot++; duck.quietSince = 0; } else { duck.hot = 0; if (!duck.quietSince) duck.quietSince = now; }
+    if (!duck.on && duck.hot >= 2) { duck.on = true; el.volume = 0.3; }
+    if (duck.on && duck.quietSince && now - duck.quietSince > 700) { duck.on = false; el.volume = 1; }
+  }, 80);
 
   // ---------------- サンプル音声による検証（デモ） ----------------
   // ユーザー役（TBMマーケティング部の社員）の発言をAIが作り、合成音声にしてGPT-Liveへ流し込む。
@@ -537,21 +551,36 @@
     connect(false);
   };
   $('#btnEnd').onclick = function () { endSession(); stopMeet(); };
-  $('#btnMute').onclick = function () {
-    S.muted = !S.muted;
+  // 自分のマイクの一時ミュート（会話は続いたまま、あなたの声だけAIに届かなくなる）
+  function setMuted(on) {
+    S.muted = !!on;
     if (S.mode === 'meet') {
-      // 会議モードでは、AIの聞き取り自体を一時停止する（全員の声が届かなくなる）
-      send({ type: S.muted ? 'session.input_audio.mute' : 'session.input_audio.unmute' });
+      // 会議モード: 自分のマイクだけ止め、参加者の声は引き続きAIに届ける
+      if (S.mix) S.mix.gMic.gain.value = S.muted ? 0 : 1;
     } else {
       if (S.mic) S.mic.getAudioTracks().forEach(function (t) { t.enabled = !S.muted; });
       send({ type: S.muted ? 'session.input_audio.mute' : 'session.input_audio.unmute' });
     }
-    this.classList.toggle('on', S.muted);
-    var lbl = S.mode === 'meet' ? (S.muted ? 'AIの聞き取りを再開' : 'AIの聞き取りを一時停止') : (S.muted ? 'ミュートを解除' : 'マイクをミュート');
-    this.setAttribute('aria-label', lbl); this.title = lbl;
-    setState(S.muted ? (S.mode === 'meet' ? '聞き取りを一時停止中' : 'ミュート中') : '会話中',
-      S.muted ? (S.mode === 'meet' ? '会議の声はAIに届いていません' : AI_NAME + 'にはあなたの声が届きません') : (S.mode === 'meet' ? '会議の皆さんの声を聞いています' : AI_NAME + 'に話しかけてください'));
-  };
+    var btn = $('#btnMute');
+    btn.classList.toggle('on', S.muted);
+    btn.setAttribute('aria-pressed', S.muted ? 'true' : 'false');
+    $('#muteLabel').textContent = S.muted ? 'ミュート中' : 'ミュート';
+    if (!S.ready) return;
+    setState(S.muted ? 'ミュート中' : '会話中',
+      S.muted ? (S.mode === 'meet' ? 'あなたの声はAIに届いていません（参加者の声は届いています）' : 'あなたの声はAIに届いていません。もう一度押すと再開します')
+        : (S.mode === 'meet' ? '会議の皆さんの声を聞いています' : AI_NAME + 'に話しかけてください'));
+  }
+  $('#btnMute').onclick = function () { setMuted(!S.muted); };
+  // キーボードの M でミュートを切り替え（文字入力中は除く）
+  document.addEventListener('keydown', function (e) {
+    if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && S.ready && !$('#btnMute').disabled) {
+      var tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+      e.preventDefault(); setMuted(!S.muted);
+    }
+  });
+  try { if (store('lh_hp')) $('#headphones').checked = true; } catch (e) { }
+  $('#headphones').onchange = function () { store('lh_hp', this.checked ? 1 : null); };
   $('#txt').addEventListener('input', function () { $('#btnSend').disabled = !S.ready || !this.value.trim(); });
   $('#form').onsubmit = function (e) {
     e.preventDefault();

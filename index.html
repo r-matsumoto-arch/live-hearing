@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 <header class="top">
@@ -51,6 +51,7 @@
         <div class="opts">
           <label>AIの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
           <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（数分）</option><option value="high" selected>高（7分前後）</option><option value="xhigh">最高（10分以上）</option></select></label>
+          <label class="check"><input type="checkbox" id="headphones"><span>ヘッドホン・イヤホンで話す<small>AIが話している間も、あなたの声を拾いやすくなります（スピーカーで使うときはオフ）</small></span></label>
         </div>
         <button class="cta" id="btnStart"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="btnStartLabel">会話をはじめる</span></button>
         <div class="note" id="faceNote">マイクの使用を許可してください。対面会議では、PCを囲んで普段どおり話せば全員の声を拾います。</div>
@@ -61,7 +62,7 @@
       <div class="ctrl">
         <div class="orb idle" id="orb" aria-hidden="true"></div>
         <div class="state" id="stateText"><b>待機中</b>「会話をはじめる」を押してください</div>
-        <button class="round" id="btnMute" title="マイクをミュート" aria-label="マイクをミュート" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="mute" id="btnMute" title="自分のマイクを一時ミュート（キーボードの M でも切り替え）" aria-label="自分のマイクを一時ミュート" aria-pressed="false" disabled><svg class="i-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg class="i-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></svg><span id="muteLabel">ミュート</span></button>
         <button class="gen" id="btnGen" disabled title="今の会話から要件定義書とスライドを作成"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg><span>資料を作成</span></button>
         <button class="end" id="btnEnd" hidden>終了</button>
       </div>
@@ -110,9 +111,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=11"></script>
-<script src="shared.js?v=11"></script>
-<script src="preview.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="config.js?v=12"></script>
+<script src="shared.js?v=12"></script>
+<script src="preview.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

@@ -200,3 +200,17 @@ select, .txt input { font: inherit; font-size: 16px; border: 1px solid var(--lin
 .metrics th { color: var(--sub); font-weight: 700; white-space: nowrap; }
 .metrics td:nth-child(3), .metrics td:nth-child(4) { white-space: nowrap; }
 .metrics small { color: var(--sub); }
+
+/* 自分のマイクの一時ミュート */
+.mute { height: 44px; padding: 0 14px; border-radius: 22px; display: inline-flex; align-items: center; gap: 6px; background: var(--soft); color: var(--ink); font-weight: 700; font-size: 13.5px; flex: none; }
+.mute:hover { background: #E8ECF1; }
+.mute svg { width: 18px; height: 18px; }
+.mute .i-off { display: none; }
+.mute.on { background: var(--red); color: #fff; }
+.mute.on .i-on { display: none; }
+.mute.on .i-off { display: block; }
+.mute:disabled { opacity: .5; cursor: default; }
+.opts .check { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--ink); cursor: pointer; }
+.opts .check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--green); flex: none; }
+.opts .check small { display: block; font-size: 12px; color: var(--sub); }
+@media (max-width: 900px) { .mute { padding: 0 12px; } }
