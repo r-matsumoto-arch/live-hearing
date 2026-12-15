@@ -193,7 +193,7 @@ var LH = (function () {
       var st = nodeStyle(nd.kind, !!nd.note);
       // 図形と文字を分ける: 文字は図形より少し広い透明の枠に置き、内側余白で折り返しが増えるのを防ぐ
       P.push(box({ id: 'n_' + nd.id, shape: st.shape, x: nd.x, y: nd.y, w: nd.w, h: nd.h, fill: st.fill, stroke: st.stroke, sw: st.sw }));
-      var ex = nd.kind === 'decision' ? 0 : 7;
+      var ex = nd.kind === 'decision' ? 4 : 7;
       P.push(fittedFew(txt({ x: nd.x - ex, y: nd.y, w: nd.w + ex * 2, h: nd.h, text: nd.label, color: st.color, bold: st.bold, align: 'center', valign: 'middle' }), 14, 12));
     });
     G.nodes.forEach(function (nd) {
@@ -202,16 +202,19 @@ var LH = (function () {
       P.push(box({ shape: 'ellipse', x: mx, y: my, w: d, h: d, fill: PAL.navy }));
       P.push(txt({ x: mx + d / 2 - 15, y: my - 2, w: 30, h: d + 4, text: String(nd.num), size: 12, color: PAL.white, bold: true, align: 'center', valign: 'middle' }));
     });
-    var showLabels = L.edges.length <= 9;
     L.edges.forEach(function (e) {
       var a = G.map[e.from], b = G.map[e.to];
       if (!a || !b) return;
       var s = Flow.sites(a, b);
       P.push({ t: 'conn', from: 'n_' + e.from, to: 'n_' + e.to, fs: s[0], ts: s[1], color: PAL.sub, sw: 1.25, arrow: true });
-      if (e.label && showLabels) {
-        var mx2 = (a.cx + b.cx) / 2, my2 = (a.cy + b.cy) / 2;
-        if (a.laneIndex === b.laneIndex) my2 -= Math.min(a.h, b.h) / 2 + 12;
-        P.push(txt({ x: mx2 - 40, y: my2 - 11, w: 80, h: 22, text: e.label, size: 12, color: PAL.sub, align: 'center', valign: 'middle' }));
+      // 線のラベルは分岐（判断）の出口だけに、出口のすぐ近くへ置く
+      if (e.label && a.kind === 'decision') {
+        var lx, ly;
+        if (s[0] === 3) { lx = a.x + a.w + 2; ly = a.cy - 24; }
+        else if (s[0] === 2) { lx = a.cx + 4; ly = a.y + a.h - 2; }
+        else if (s[0] === 0) { lx = a.cx + 4; ly = a.y - 22; }
+        else { lx = a.x - 62; ly = a.cy - 24; }
+        P.push(txt({ x: lx, y: ly, w: 64, h: 22, text: e.label, size: 12, color: PAL.sub, bold: true, valign: 'middle' }));
       }
     });
     var notes = G.nodes.filter(function (n) { return n.num; }).map(function (n) { return { num: n.num, label: n.label, text: n.note }; });
@@ -504,6 +507,8 @@ var LH = (function () {
   function scenes(spec, opt) {
     spec = spec || {};
     opt = opt || {};
+    // スライドでは「（提案）」の注記は付けない（要件定義書のほうで事実と提案を区別する）
+    try { spec = JSON.parse(JSON.stringify(spec).replace(/\s*[（(]提案[）)]/g, '')); } catch (e) { }
     var msg = spec.slides || {};
     var feats = arr(spec.functional_requirements).filter(function (f) { return f && clean(f.name); });
     var featPages = featChunks(feats);
