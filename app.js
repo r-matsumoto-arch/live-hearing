@@ -138,8 +138,11 @@
   function bcNorm(t) { return String(t || '').replace(/[\s、。,.!?！？…ー〜「」]/g, '').replace(/ー/g, ''); }
   function isBackchannel(t) { var n = bcNorm(t); return !!n && BC.test(n); }
   // まだ途中で、これから相づちになりうる短い書き出し（例: 「な」「なる」「そうで」）
+  var BC_HEAD = /^(はい|はーい|ええ|ええと|うん|うーん|なるほど|なるほどです|そうですね|そうなんですね|そうなんだ|あー|ああ|へえ|へー|ふむ|ふむふむ|確かに|おお|ほう|ok|オッケー)+/i;
   function couldBeBackchannel(t) {
     var n = bcNorm(t); if (!n) return true;
+    // 「うんうんう」のように相づちがくり返されている途中も、相づちの可能性があるとみなす
+    n = n.replace(BC_HEAD, ''); if (!n) return true;
     return ['はい', 'はーい', 'ええ', 'ええと', 'うん', 'うーん', 'なるほど', 'そうですね', 'そうなんですね', 'あー', 'ああ', 'へえ', 'ふむ', '確かに'].some(function (w) { return w.indexOf(n) === 0; });
   }
   function userTalking() {
@@ -154,11 +157,20 @@
     el.muted = listenOnly();
     el.volume = listenOnly() ? 0 : Math.max(0, Math.min(S.vol.duck, S.vol.gate));
   }
-  function reveal(b) { if (b.pending) { b.pending = false; if (b.row) b.row.hidden = false; scrollDown(); } }
+  function reveal(b) {
+    if (b.pending) { b.pending = false; if (b.row) b.row.hidden = false; scrollDown(); }
+    if (b.role === 'ai') S.ackSent = false; // AIが返答したら、次の返答の「受け止めの一言」をまた選ぶ
+  }
+  // 発話の終わりに付いた相づち（「…ください。はい」）や、先頭の句読点を取り除く
+  function tidyAi(b) {
+    var t = b.text.replace(/^[\s。、]+/, '').replace(/([。！？!?])\s*((はい|うん|ええ|なるほど|あー)[、。！!…]*)+\s*$/, '$1');
+    if (t !== b.text && bcNorm(t).length > 4) { b.text = t; paint(b); }
+  }
   // 発話が止まったら判定: 相づちだけなら隠したまま（記録にも残さない）、そうでなければ表示して音を戻す
   setInterval(function () {
     var now = Date.now();
     S.bubbles.forEach(function (b) {
+      if (b.role === 'ai' && !b.tidied && !b.bc && now - b.touched > 1500) { b.tidied = true; tidyAi(b); }
       if (!b.gate && !b.pending) return;
       if (now - b.touched > 900) {
         b.gate = false;
@@ -182,6 +194,7 @@
     var whoCut = b && role === 'user' && S.mode === 'meet' && b.who !== who && gap > 300;
     if (!b || gap > limit || (otherCut && gap > 250) || whoCut) {
       b = newBubble(role, s, false, who); S.cur[role] = b;
+      if (role === 'user') pickAck();
       // あなたが話している最中にAIが話し始めたら、まず音を止めて様子を見る（相づちなら聞こえないまま消す）
       if (role === 'ai' && userTalking()) { b.gate = true; S.vol.gate = 0; applyVol(); }
     }
@@ -223,8 +236,71 @@
   function persist() {
     clearTimeout(persist._t);
     persist._t = setTimeout(function () {
-      store('lh_last', { at: Date.now(), transcript: transcriptText(60000), bubbles: S.bubbles.filter(function (b) { return !b.bc; }).slice(-200).map(function (b) { return { r: b.role, t: b.text, y: b.typed, w: b.who }; }), draft: S.draft, final: S.final });
+      if (!S.convId) return;
+      var p = convPayload(); p.at = Date.now(); p.url = S.convUrl || '';
+      store('lh_last', p);
+      // この端末にも会話ごとに残す（最新15件）。スプレッドシートに保存できなかったときの控え
+      store('lh_c_' + S.convId, p);
+      var idx = (store('lh_cidx') || []).filter(function (x) { return x !== S.convId; }); idx.unshift(S.convId);
+      idx.slice(15).forEach(function (x) { store('lh_c_' + x, null); }); store('lh_cidx', idx.slice(0, 15));
+      queueSave(10000);
     }, 800);
+  }
+
+  // ---------------- 会話ログ（スプレッドシートに保存し、履歴から開けるようにする） ----------------
+  function newConvId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function ensureConv() { if (!S.convId) { S.convId = newConvId(); S.convStarted = Date.now(); } }
+  function convTitle() { var f = S.final && S.final.spec, d = S.draft; return LH.clean((f && f.project_name) || (d && d.project_name) || ''); }
+  function hasUserTalk() { return S.bubbles.some(function (b) { return b.role === 'user' && !b.bc && b.text.trim(); }); }
+  function convPayload() {
+    return {
+      id: S.convId, mode: S.mode, startedAt: S.convStarted || Date.now(), title: convTitle(),
+      bubbles: S.bubbles.filter(function (b) { return !b.bc && b.text.trim(); }).map(function (b) { return { r: b.role, t: b.text.trim(), y: b.typed, w: b.who, at: b.at ? b.at.getTime() : 0 }; }),
+      draft: slim(S.draft), final: S.final || null,
+      state: S.gen.running ? '資料作成中' : (S.final && S.final.docUrl ? '資料あり' : (S.ready ? '会話中' : '会話終了'))
+    };
+  }
+  // 話している間は10秒ごとにまとめて保存。会話の終了や資料の完成のときはすぐ保存する
+  function queueSave(delay) {
+    if (!S.convId || !hasUserTalk()) return;
+    if (delay === 0) { clearTimeout(S.saveT); S.saveT = null; return doSave(); }
+    if (S.saveT) return;
+    S.saveT = setTimeout(function () { S.saveT = null; doSave(); }, delay || 10000);
+  }
+  async function doSave() {
+    if (S.saving) { S.saveAgain = true; return; }
+    S.saving = true;
+    try {
+      var r = await api('conv.save', convPayload(), { timeout: 90000 });
+      S.convUrl = r.url; S.saveErr = 0; setLinks();
+    } catch (e) {
+      console.warn('conv.save', e);
+      if (!S.saveErr) toast('会話ログをスプレッドシートに保存できませんでした（この端末には残っています）。少しあとで自動で再試行します', 8000);
+      S.saveErr = (S.saveErr || 0) + 1;
+      if (S.saveErr < 8) queueSave(30000);
+    } finally {
+      S.saving = false;
+      if (S.saveAgain) { S.saveAgain = false; queueSave(2000); }
+    }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') queueSave(0); });
+  // 保存済みの会話を画面に戻す（履歴から開いたとき・前回の続き）
+  function loadConversation(d) {
+    S.convId = d.id || S.convId || newConvId(); S.convStarted = d.startedAt || Date.now();
+    if (d.url) S.convUrl = d.url;
+    (d.bubbles || []).forEach(function (x) {
+      var b = newBubble(x.r, 0, x.y, x.w); b.text = x.t;
+      if (x.at) { b.at = new Date(x.at); b.timeEl.textContent = hhmm(b.at); }
+      b.tidied = true; paint(b); b.el.classList.remove('typing'); reveal(b);
+    });
+    S.cur = { user: null, ai: null };
+    if (d.final && d.final.spec) { S.final = d.final; S.gen.stage = 'done'; renderAll(d.final.spec, true); }
+    else if (d.draft) { S.draft = d.draft; S.draftAt = d.at || Date.now(); renderAll(d.draft, false); }
+    setLinks(); renderStage();
+    $('#btnStartLabel').textContent = '続きから話す';
+    $('#btnStart').onclick = function () { connect(true); };
+    var w = $('#welcome'); if (w) msgs.appendChild(w);
+    scrollDown(true);
   }
 
   // ---------------- GPT-Live 接続 ----------------
@@ -233,6 +309,20 @@
     obj.event_id = obj.event_id || ('c' + (++S.seq) + '_' + Date.now().toString(36));
     S.dc.send(JSON.stringify(obj));
     return obj.event_id;
+  }
+  // AIが返答の最初に入れる「受け止めの一言」を5パターンからランダムに選び、裏方メモで伝える
+  var ACKS = [
+    'A（相づち）: 「なるほど。」「はい、ありがとうございます。」のような一言',
+    'B（キーワードのくり返し）: 相手が言ったキーワードだけを短くくり返す一言（例: 「月に150件ほどなんですね。」）',
+    'C（肯定）: 「いいですね！」「それは良い考えですね。」のような一言',
+    'D（共感・ねぎらい）: 「それは大変ですね。」「手間がかかっていますね。」のような一言',
+    'E（感謝・理解）: 「よく分かりました。」「イメージがつかめました、ありがとうございます。」のような一言'
+  ];
+  function pickAck() {
+    if (listenOnly() || !S.ready || S.ackSent) return;
+    var i; do { i = Math.floor(Math.random() * ACKS.length); } while (i === S.lastAck);
+    S.lastAck = i; S.ackSent = true;
+    think('（裏方メモ・読み上げない）相手が答え終えたら、返答の最初の一言はパターン' + ACKS[i] + 'にしてください。その一言に続けて、次の質問を1つしてください。');
   }
   function think(content) { return send({ type: 'session.thinking.append', delegation_id: null, content: String(content).slice(0, 700) }); }
   function say(content, delegationId) { if (listenOnly()) return null; return send({ type: 'session.commentary.append', delegation_id: delegationId || null, content: String(content).slice(0, 700) }); }
@@ -323,6 +413,7 @@
   // ---------------- GPT-Live 接続 ----------------
   async function connect(resume) {
     if (S.pc) return;
+    ensureConv();
     setStatus('busy', '接続中…');
     setState('接続しています', S.mode === 'meet' ? '…共有の画面でMeetのタブを選び、「タブの音声も共有する」をオンにしてください' : '…マイクの許可を求められたら「許可」を押してください');
     $('#btnStart') && ($('#btnStart').disabled = true);
@@ -361,7 +452,7 @@
       var offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await waitIce(pc);
-      var r = await api('live.create', { sdp: pc.localDescription.sdp, voice: $('#voice').value, mode: S.mode, history: resume ? historyForResume() : [] }, { timeout: 45000 });
+      var r = await api('live.create', { sdp: pc.localDescription.sdp, mode: S.mode, history: resume ? historyForResume() : [] }, { timeout: 45000 });
       S.sessionId = r.sessionId;
       await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
       $('#welcome') && ($('#welcome').hidden = true);
@@ -439,6 +530,7 @@
     cleanup();
     setStatus('', '終了'); setState('会話を終了しました', S.gen.running ? '資料を作成しています。できあがったら音声でお知らせします' : '');
     sysMsg(hhmm() + ' 会話を終了しました');
+    queueSave(0);
     var again = document.createElement('div'); again.className = 'sys';
     again.innerHTML = '<button class="cta" style="max-width:240px;margin:0 auto">続きから話す</button>';
     again.querySelector('button').onclick = function () { again.remove(); if (S.mode === 'demo') S.mode = 'face'; connect(true); };
@@ -653,7 +745,7 @@
     dest.stream.getAudioTracks().forEach(function (t) { pc.addTrack(t, dest.stream); });
     try {
       var offer = await pc.createOffer(); await pc.setLocalDescription(offer); await waitIce(pc);
-      var r = await api('live.create', { sdp: pc.localDescription.sdp, voice: $('#voice').value, mode: 'notify', text: text, history: [] }, { timeout: 45000 });
+      var r = await api('live.create', { sdp: pc.localDescription.sdp, mode: 'notify', text: text, history: [] }, { timeout: 45000 });
       await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
     } catch (e) { try { pc.close(); osc.stop(); } catch (e2) { } throw e; }
     return new Promise(function (resolve, reject) {
@@ -683,7 +775,6 @@
       document.querySelectorAll('#modeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       $('#meetGuide').hidden = S.mode !== 'meet';
       $('#btnStartLabel').textContent = S.mode === 'meet' ? 'Meetの会議の聞き取りをはじめる' : '会話をはじめる';
-      $('#voice').closest('label').hidden = S.mode === 'meet';
     };
   });
   $('#btnStart').onclick = function () { connect(false); };
@@ -734,6 +825,7 @@
     var b = newBubble('user', 0, true); b.text = v; paint(b); b.el.classList.remove('typing');
     S.cur.user = null; S.newUserChars += v.length; S.lastUserAt = Date.now() - 3000;
     // 聞き取り専用では、入力はメモとして資料に反映するだけ（AIは返答しない）
+    if (!listenOnly()) { pickAck(); }
     if (!listenOnly()) think('ユーザーがキーボードで次のように入力しました：「' + v + '」。これに声で自然に返答してください。');
     $('#txt').value = ''; $('#btnSend').disabled = true; persist();
   };
@@ -756,18 +848,48 @@
   });
   $('#btnHistory').onclick = async function () {
     $('#histBox').hidden = false; $('#histList').innerHTML = '<li>読み込み中…</li>';
-    try {
-      var r = await api('history', {});
-      $('#histList').innerHTML = r.items.length ? r.items.map(function (it) {
-        return '<li><small>' + Preview.esc(it.date) + '</small>' + Preview.esc(it.title || '（無題）') + '<div>' +
-          (it.docUrl ? '<a href="' + Preview.esc(it.docUrl) + '" target="_blank" rel="noopener">ドキュメント</a>' : '') +
-          (it.slidesUrl ? '<a href="' + Preview.esc(it.slidesUrl) + '" target="_blank" rel="noopener">スライド</a>' : '') + '</div></li>';
-      }).join('') : '<li>まだありません</li>';
-    } catch (e) { $('#histList').innerHTML = '<li>読み込めませんでした：' + Preview.esc(e.message) + '</li>'; }
+    var items = [], old = [], err = '';
+    try { items = (await api('conv.list', {}, { timeout: 60000 })).items || []; } catch (e) { err = e.message; }
+    try { old = (await api('history', {})).items || []; } catch (e) { }
+    var esc = Preview.esc, ids = {}, docs = {};
+    items.forEach(function (it) { ids[it.id] = 1; if (it.docUrl) docs[it.docUrl] = 1; });
+    var local = (store('lh_cidx') || []).map(function (id) { return store('lh_c_' + id); }).filter(function (x) {
+      return x && x.id && !ids[x.id] && (x.bubbles || []).some(function (b) { return b.r === 'user'; });
+    });
+    var link = function (u, t) { return u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + t + '</a>' : ''; };
+    var modeName = { face: '対面', meet: 'Meet会議', demo: 'サンプル音声' };
+    var h = items.map(function (it) {
+      return '<li><small>' + esc(it.started) + '　発言' + esc(it.count) + '件　' + esc(modeName[it.mode] || '') + '　' + esc(it.state || '') + '</small><b>' + esc(it.title || '（タイトル未定）') + '</b><div>' +
+        '<button class="mini" data-open="' + esc(it.id) + '">画面で開く</button>' + link(it.logUrl, '会話ログ') + link(it.slidesUrl, 'スライド') + link(it.docUrl, 'ドキュメント') + '</div></li>';
+    }).join('');
+    if (local.length) h += '<li class="hsep">この端末にだけ残っている会話</li>' + local.map(function (x) {
+      var first = (x.bubbles.filter(function (b) { return b.r === 'user'; })[0] || {}).t || '';
+      return '<li><small>' + esc(new Date(x.startedAt || x.at).toLocaleString('ja-JP')) + '</small><b>' + esc(x.title || first.slice(0, 30) || '（タイトル未定）') + '</b><div>' +
+        '<button class="mini" data-local="' + esc(x.id) + '">画面で開いて保存する</button></div></li>';
+    }).join('');
+    var olds = old.filter(function (it) { return it.docUrl && !docs[it.docUrl]; });
+    if (olds.length) h += '<li class="hsep">会話ログの保存を始める前に作った資料</li>' + olds.map(function (it) {
+      return '<li><small>' + esc(it.date) + '</small><b>' + esc(it.title || '（無題）') + '</b><div>' + link(it.slidesUrl, 'スライド') + link(it.docUrl, 'ドキュメント') + '</div></li>';
+    }).join('');
+    $('#histList').innerHTML = h || (err ? '<li>読み込めませんでした：' + esc(err) + '</li>' : '<li>まだありません</li>');
+    $('#histList').querySelectorAll('button[data-open],button[data-local]').forEach(function (btn) {
+      btn.onclick = async function () {
+        if (S.pc || S.ready || S.gen.running) { toast('会話中・作成中は開けません。終了してから開いてください'); return; }
+        btn.disabled = true; btn.textContent = '開いています…';
+        try {
+          var d;
+          if (btn.dataset.local) { d = store('lh_c_' + btn.dataset.local); d.saveNow = true; }
+          else { var r = await api('conv.get', { id: btn.dataset.open }, { timeout: 60000 }); d = r.data; d.url = r.url; }
+          if (S.convId && hasUserTalk()) await doSave();
+          store('lh_open', d); location.reload();
+        } catch (e) { btn.disabled = false; btn.textContent = '画面で開く'; toast('開けませんでした：' + e.message, 8000); }
+      };
+    });
   };
   $('#histClose').onclick = function () { $('#histBox').hidden = true; };
-  $('#btnNew').onclick = function () {
+  $('#btnNew').onclick = async function () {
     if (S.ready || S.gen.running) { toast('会話中・作成中は新しく始められません。終了してから押してください'); return; }
+    if (S.convId && hasUserTalk()) await doSave();
     store('lh_last', null); location.reload();
   };
   $('#btnNew2').onclick = function () { $('#btnNew').onclick(); };
@@ -897,7 +1019,7 @@
       if (S.final.warnings.length) console.warn('QA', S.final.warnings);
       await docP;
       S.gen.buildSec = Math.round((Date.now() - t2) / 1000);
-      S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist();
+      S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist(); queueSave(0);
       var title = LH.clean(spec.project_name) || spec.project_title || '要件定義';
       if (!S.ready) setState('資料ができあがりました', '右上の「Googleスライドを開く」「Googleドキュメントを開く」から開けます');
       notifyDone('資料ができあがりました。「' + title + '」の要件定義書とスライドを、画面右上のボタンから開けます。');
@@ -906,7 +1028,7 @@
       api('log', { title: title, docUrl: S.final.docUrl || '', slidesUrl: S.final.slidesUrl || '', pptxUrl: '', liveSeconds: S.usageSec, sessionId: S.sessionId || '', model: S.gen.model, effort: S.gen.effort, reasonSeconds: S.gen.reasonSec, buildSeconds: S.gen.buildSec, mode: S.mode, memo: memo }).catch(function () { });
     } catch (e) {
       console.error(e);
-      S.gen.stage = 'error'; S.gen.error = e.message; S.gen.running = false; renderStage();
+      S.gen.stage = 'error'; S.gen.error = e.message; S.gen.running = false; renderStage(); queueSave(0);
       toast('資料の作成でエラー：' + e.message, 9000);
       if (!S.ready) setState('資料の作成でエラーが起きました', '「資料をもう一度作成する」を押してください');
       notifyDone('すみません、資料の作成中にエラーが起きました。画面の「資料をもう一度作成する」を押してください。');
@@ -924,6 +1046,7 @@
     var a = $('#openSlides'), d = $('#openDoc'), f = S.final || {};
     if (f.slidesUrl) { a.href = f.slidesUrl; a.setAttribute('aria-disabled', 'false'); }
     if (f.docUrl) { d.href = f.docUrl; d.setAttribute('aria-disabled', 'false'); }
+    if (S.convUrl) { var l = $('#openLog'); l.href = S.convUrl; l.setAttribute('aria-disabled', 'false'); }
   }
 
   // ---------------- 右ペインの描画 ----------------
@@ -992,21 +1115,25 @@
 
   // ---------------- 起動 ----------------
   function restore() {
+    // 履歴から「画面で開く」を押したとき
+    var open = store('lh_open');
+    if (open) {
+      store('lh_open', null);
+      loadConversation(open);
+      sysMsg((open.title ? '「' + open.title + '」の' : '') + '会話を履歴から開きました。「続きから話す」で会話を続けられます');
+      if (open.saveNow) queueSave(0);
+      return;
+    }
     var last = store('lh_last');
-    if (!last || Date.now() - last.at > 6 * 3600 * 1000 || !last.bubbles || !last.bubbles.length) return;
+    if (!last || Date.now() - last.at > 24 * 3600 * 1000 || !last.bubbles || !last.bubbles.length) return;
     var w = $('#welcome');
     var bar = document.createElement('div'); bar.className = 'sys';
     bar.innerHTML = '<span>前回の会話（' + new Date(last.at).toLocaleString('ja-JP') + '）が残っています　</span> <button class="ghost" style="color:#fff">表示する</button>';
     w.parentNode.insertBefore(bar, w);
     bar.querySelector('button').onclick = function () {
       bar.remove();
-      last.bubbles.forEach(function (x) { var b = newBubble(x.r, 0, x.y, x.w); b.text = x.t; paint(b); b.el.classList.remove('typing'); reveal(b); });
-      S.cur = { user: null, ai: null };
-      if (last.final && last.final.spec) { S.final = last.final; S.gen.stage = 'done'; renderAll(last.final.spec, true); setLinks(); }
-      else if (last.draft) { S.draft = last.draft; S.draftAt = last.at; renderAll(last.draft, false); }
-      $('#btnStart').innerHTML = '続きから話す';
-      $('#btnStart').onclick = function () { connect(true); };
-      msgs.appendChild(w); scrollDown(true);
+      loadConversation(last);
+      if (!last.url) queueSave(0);
     };
   }
 

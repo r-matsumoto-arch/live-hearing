@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=19">
 </head>
 <body>
 <header class="top">
@@ -49,7 +49,6 @@
           <small>AIは話さず、あいさつもしません。会議を黙って聞き、資料の下書きを右側に作ります。話者は音量から「あなた／参加者」を推定して表示します。資料ができていく様子を見せたいときだけ、Meetでこのタブを画面共有してください（音声の共有は不要）。</small>
         </div>
         <div class="opts">
-          <label>AIの声<select id="voice"><option value="shida">男性</option><option value="harema" selected>女性1</option><option value="marin">女性2</option></select></label>
           <label>仕上げの推論の深さ<select id="effort"><option value="medium">標準（数分）</option><option value="high">高（7分前後）</option><option value="xhigh" selected>最高（10分以上）</option></select></label>
           <label class="check"><input type="checkbox" id="headphones"><span>ヘッドホン・イヤホンで話す</span></label>
         </div>
@@ -76,6 +75,7 @@
       <span class="grow"></span>
       <a class="open" id="openSlides" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleスライドを開く</a>
       <a class="open" id="openDoc" href="#" target="_blank" rel="noopener" aria-disabled="true">Googleドキュメントを開く</a>
+      <a class="open" id="openLog" href="#" target="_blank" rel="noopener" aria-disabled="true">会話ログを開く</a>
     </div>
     <div class="stage">
       <div class="track" id="track"><span></span><span></span><span></span><span></span><span></span></div>
@@ -99,7 +99,7 @@
 </div>
 <div class="overlay" id="histBox" hidden>
   <div class="sheet">
-    <h2>これまでに作った資料</h2>
+    <h2>これまでの会話と資料</h2>
     <ul class="hist" id="histList"></ul>
     <button class="ghost" id="histClose">閉じる</button> <button class="ghost" id="btnNew2">新しく始める</button>
   </div>
@@ -107,9 +107,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=18"></script>
-<script src="shared.js?v=18"></script>
-<script src="preview.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="config.js?v=19"></script>
+<script src="shared.js?v=19"></script>
+<script src="preview.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
