@@ -123,6 +123,8 @@
         : '<div class="col">' + (S.mode === 'meet' ? '<div class="who me">あなた</div>' : '') + '<div class="line"><div class="bubble typing"></div><span class="time"></span></div></div>';
     b.el = row.querySelector('.bubble'); b.timeEl = row.querySelector('.time'); b.row = row;
     b.timeEl.textContent = hhmm(b.at);
+    // AIの吹き出しは、相づち（「はい」「なるほど」だけ）ではないとわかるまで表示しない
+    if (role === 'ai') { b.pending = true; row.hidden = true; }
     msgs.appendChild(row);
     S.bubbles.push(b);
     return b;
@@ -152,14 +154,16 @@
     el.muted = listenOnly();
     el.volume = listenOnly() ? 0 : Math.max(0, Math.min(S.vol.duck, S.vol.gate));
   }
-  // 止めた発話が相づちだけで終わったら、吹き出しを隠して音を戻す
+  function reveal(b) { if (b.pending) { b.pending = false; if (b.row) b.row.hidden = false; scrollDown(); } }
+  // 発話が止まったら判定: 相づちだけなら隠したまま（記録にも残さない）、そうでなければ表示して音を戻す
   setInterval(function () {
     var now = Date.now();
     S.bubbles.forEach(function (b) {
-      if (!b.gate) return;
+      if (!b.gate && !b.pending) return;
       if (now - b.touched > 900) {
         b.gate = false;
-        if (isBackchannel(b.text)) { b.bc = true; if (b.row) b.row.hidden = true; if (S.cur.ai === b) S.cur.ai = null; }
+        if (isBackchannel(b.text)) { b.bc = true; b.pending = false; if (b.row) b.row.hidden = true; if (S.cur.ai === b) S.cur.ai = null; }
+        else reveal(b);
         if (!S.bubbles.some(function (x) { return x.gate; })) { S.vol.gate = 1; applyVol(); }
       }
     });
@@ -186,6 +190,7 @@
       // 相づちではない本当の発話なら、すぐ音を戻す
       if (!isBackchannel(b.text) && !couldBeBackchannel(b.text)) { b.gate = false; S.vol.gate = 1; applyVol(); }
     }
+    if (b.pending && !isBackchannel(b.text) && !couldBeBackchannel(b.text)) reveal(b);
     b.el.classList.add('typing');
     paint(b);
     if (role === 'user') { S.lastUserAt = Date.now(); S.newUserChars += delta.length; }
@@ -377,7 +382,7 @@
         S.ready = true; S.startedAt = S.startedAt || Date.now();
         setStatus('live', '会話中');
         setState(listenOnly() ? '聞き取り中' : '会話中', S.mode === 'meet' ? '会議の皆さんの声を聞いています（AIは話しません）' : (S.mode === 'demo' ? 'サンプル音声で自動検証しています' : AI_NAME + 'に話しかけてください'));
-        $('#btnMute').disabled = S.mode === 'demo'; $('#btnGen').disabled = false; $('#btnSend').disabled = false; $('#btnEnd').hidden = false;
+        $('#btnMute').disabled = S.mode === 'demo'; $('#btnSend').disabled = false; $('#btnEnd').hidden = false;
         sysMsg(hhmm() + (S.mode === 'meet' ? ' 会議の聞き取りを開始しました（AIは話さず、資料の下書きだけを作ります）' : ' 会話を開始しました' + (S.mode === 'demo' ? '（サンプル音声での検証）' : '')));
         if (S.mode === 'meet') sysMsg('資料ができていく様子を参加者に見せたいときは、Meetの「画面を共有」→「タブ」でこのタブを選んでください（音声の共有は不要です）');
         if (S.draft) setTimeout(function () { steer(S.draft); }, 1500);
@@ -432,13 +437,12 @@
   function finishSession() {
     S.closing = false;
     cleanup();
-    setStatus('', '終了'); setState('会話を終了しました', S.gen.running ? '資料はこのまま作成を続けます' : '');
+    setStatus('', '終了'); setState('会話を終了しました', S.gen.running ? '資料を作成しています。できあがったら音声でお知らせします' : '');
     sysMsg(hhmm() + ' 会話を終了しました');
     var again = document.createElement('div'); again.className = 'sys';
     again.innerHTML = '<button class="cta" style="max-width:240px;margin:0 auto">続きから話す</button>';
     again.querySelector('button').onclick = function () { again.remove(); if (S.mode === 'demo') S.mode = 'face'; connect(true); };
     msgs.appendChild(again); scrollDown(true);
-    $('#btnGen').disabled = !transcriptText().trim() || S.gen.running;
   }
   function endSession() {
     if (!S.dc || S.dc.readyState !== 'open') { finishSession(); return; }
@@ -564,16 +568,111 @@
       await waitAiDone(since, 30000);
       if (d.cur) { scoreTurn(d.cur); demoCard(); }
       var t1 = Date.now();
-      while (!S.gen.running && !S.final && Date.now() - t1 < 20000) await sleep(500);
+      while (!S.gen.running && !S.final && Date.now() - t1 < 25000) await sleep(500);
       d.delegated = S.gen.running;
-      if (!S.gen.running && !S.final) startGeneration('demo');
       d.genStartMs = Date.now() - (d.finalAt || t1);
-      sysMsg('サンプル音声の会話が終わりました。資料作成はこのまま続きます' + (d.delegated ? '（AIが資料作成を自分で判断して開始しました）' : ''));
-      await sleep(12000);
-      if (S.ready) endSession();
+      if (!S.gen.running && !S.final) finishConversation('demo');
+      sysMsg('サンプル音声の会話が終わりました' + (d.delegated ? '（AIが会話を締めくくり、資料作成を始めました）' : ''));
     } catch (e) {
       console.error(e); toast('サンプル音声の検証でエラー：' + e.message, 9000);
     } finally { d.running = false; }
+  }
+
+  // ---------------- 会話の終了 → 資料作成 ----------------
+  // 「終了」ボタン・「終わり」の声・AIの締めくくり（委譲）のどれでも、会話を閉じてから資料作成を自動で始める
+  var END_RE = /^(じゃあ|では|それでは|はい|えっと|えーと|あの|うん|そうしたら|そしたら|よし)*(今日は|本日は|今回は)?(これで|以上で|ここで|ここまでで)?(会話|ヒアリング|話|打ち合わせ|この話)?(を|は)?(終わり|終了|おしまい|終わら|終え)(です|ます|にします|にしましょう|にしてください|でお願いします|でいいです|で大丈夫です|しましょう|します|してください|して|したいです|せてください|てください|ましょう|ようと思います|たいです|で|ね|よ)*$/;
+  function isEndRequest(t) {
+    var n = String(t || '').replace(/[\s、。,.!?！？…〜「」]/g, '');
+    return n.length > 0 && n.length <= 30 && END_RE.test(n);
+  }
+  // 対面の会話で、あなたの発話が「終わり」「終了します」などだけなら、終了ボタンと同じ扱いにする
+  setInterval(function () {
+    if (S.mode !== 'face' || !S.ready || S.ending) return;
+    for (var i = S.bubbles.length - 1; i >= 0; i--) {
+      var b = S.bubbles[i];
+      if (b.role !== 'user' || b.typed) continue;
+      if (Date.now() - b.touched < 1000 || b.endChecked === b.text.length) return;
+      b.endChecked = b.text.length;
+      if (isEndRequest(b.text)) finishConversation('voice');
+      return;
+    }
+  }, 300);
+  // AIが話していれば話し終えるまで待つ（話し始めないまま3秒たてば待たない）
+  function waitAiQuiet(maxMs) {
+    var t0 = Date.now();
+    return new Promise(function (resolve) {
+      (function chk() {
+        var now = Date.now(), last = Math.max(S.lastAiDeltaAt || 0, S.lastAiLoudAt || 0);
+        if ((now - last > 1200 && now - t0 > 3000) || now - t0 > maxMs || !S.ready) return resolve();
+        setTimeout(chk, 200);
+      })();
+    });
+  }
+  async function finishConversation(source) {
+    if (S.ending) return;
+    if (!S.ready && !S.pc) { autoGenerate(); return; }
+    S.ending = true;
+    try {
+      $('#btnEnd').hidden = true;
+      if (source !== 'button') { setState('会話を終えています', '…'); await waitAiQuiet(source === 'ai' ? 20000 : 10000); }
+      var why = { button: '「終了」ボタン', voice: '「終わり」の言葉', ai: 'ヒアリングAIの締めくくり', demo: 'サンプル音声の検証の終了' }[source] || '';
+      sysMsg(hhmm() + ' ' + why + 'で会話を終えました。資料の作成を始めます');
+      autoGenerate();
+      stopMeet();
+      endSession();
+    } finally { S.ending = false; }
+  }
+  function autoGenerate() {
+    var tx = transcriptText();
+    if (!/(^|\n)(ユーザー|参加者)/.test(tx)) return; // まだ何も話していない
+    if (S.gen.running) { S.genAgain = true; toast('いま作成中の資料ができたら、続きの会話も入れて作り直します', 7000); return; }
+    if (S.final && S.genFrom && tx.length <= S.genFrom) return; // 前回の作成から新しい会話がない
+    startGeneration('end');
+  }
+
+  // ---------------- 資料ができたことを音声で知らせる ----------------
+  // 会話中ならヒアリングAIが話す。会話を終えた後は、同じ声のGPT-Liveを短時間だけつないで読み上げる
+  //（つながらなければブラウザの読み上げ機能で代わりに読む）
+  function notifyDone(text) {
+    if (S.ready && !listenOnly()) { say(text); return; }
+    announce(text);
+  }
+  async function announce(text) {
+    try { await liveSay(text); }
+    catch (e) { console.warn('announce', e); speakFallback(text); }
+  }
+  function speakFallback(text) {
+    try { var u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) { }
+  }
+  async function liveSay(text) {
+    var c = ctx(), dest = c.createMediaStreamDestination(), osc = c.createOscillator(), g = c.createGain();
+    g.gain.value = 0; osc.connect(g); g.connect(dest); osc.start(); // マイクは使わない（無音を送る）
+    var pc = new RTCPeerConnection(), dc = pc.createDataChannel('oai-events'), au = new Audio(), an = null;
+    au.autoplay = true;
+    pc.ontrack = function (e) { var st = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]); au.srcObject = st; au.play().catch(function () { }); an = analyser(c.createMediaStreamSource(st)); };
+    dest.stream.getAudioTracks().forEach(function (t) { pc.addTrack(t, dest.stream); });
+    try {
+      var offer = await pc.createOffer(); await pc.setLocalDescription(offer); await waitIce(pc);
+      var r = await api('live.create', { sdp: pc.localDescription.sdp, voice: $('#voice').value, mode: 'notify', text: text, history: [] }, { timeout: 45000 });
+      await pc.setRemoteDescription({ type: 'answer', sdp: r.sdp });
+    } catch (e) { try { pc.close(); osc.stop(); } catch (e2) { } throw e; }
+    return new Promise(function (resolve, reject) {
+      var t0 = Date.now(), spokeAt = 0, lastAct = 0;
+      dc.onmessage = function (m) { try { var ev = JSON.parse(m.data); if (ev.type === 'session.output_transcript.delta') { spokeAt = spokeAt || Date.now(); lastAct = Date.now(); } } catch (e) { } };
+      var timer = setInterval(function () {
+        var now = Date.now();
+        if (an && level(an) > 0.02) lastAct = now;
+        if (spokeAt && now - lastAct > 1500) done(true);
+        else if (!spokeAt && now - t0 > 15000) done(false);
+        else if (now - t0 > 60000) done(!!spokeAt);
+      }, 200);
+      function done(ok) {
+        clearInterval(timer);
+        try { dc.send(JSON.stringify({ type: 'session.close' })); } catch (e) { }
+        setTimeout(function () { try { pc.close(); osc.stop(); } catch (e) { } }, 800);
+        if (ok) resolve(); else reject(new Error('読み上げが始まりませんでした'));
+      }
+    });
   }
 
   // ---------------- 入力・ボタン ----------------
@@ -592,11 +691,11 @@
   function startDemo() {
     if (S.pc) return;
     S.mode = 'demo';
-    S.demo = { max: 12, turns: [], cur: null, stopped: false };
+    S.demo = { max: 24, turns: [], cur: null, stopped: false };
     toast('サンプル音声（AIの合成音声）で、TBMマーケティング部のヒアリングを自動で再現します', 6000);
     connect(false);
   };
-  $('#btnEnd').onclick = function () { endSession(); stopMeet(); };
+  $('#btnEnd').onclick = function () { finishConversation('button'); };
   // 自分のマイクの一時ミュート（会話は続いたまま、あなたの声だけAIに届かなくなる）
   function setMuted(on) {
     S.muted = !!on;
@@ -631,13 +730,13 @@
   $('#form').onsubmit = function (e) {
     e.preventDefault();
     var v = $('#txt').value.trim(); if (!v || !S.ready) return;
+    if (S.mode !== 'meet' && isEndRequest(v)) { $('#txt').value = ''; $('#btnSend').disabled = true; finishConversation('voice'); return; }
     var b = newBubble('user', 0, true); b.text = v; paint(b); b.el.classList.remove('typing');
     S.cur.user = null; S.newUserChars += v.length; S.lastUserAt = Date.now() - 3000;
     // 聞き取り専用では、入力はメモとして資料に反映するだけ（AIは返答しない）
     if (!listenOnly()) think('ユーザーがキーボードで次のように入力しました：「' + v + '」。これに声で自然に返答してください。');
     $('#txt').value = ''; $('#btnSend').disabled = true; persist();
   };
-  $('#btnGen').onclick = function () { startGeneration('button'); };
   document.querySelectorAll('.mtabs button').forEach(function (b) {
     b.onclick = function () { showPane(b.dataset.pane); };
   });
@@ -708,10 +807,10 @@
   function steer(d) {
     if (listenOnly() || !S.ready || S.gen.running || S.final || !d) return;
     var c = d.coverage || {};
-    var low = ASPECTS.filter(function (a) { return (Number(c[a.key]) || 0) < 60; }).map(function (a) { return a.label; });
+    var low = ASPECTS.filter(function (a) { return (Number(c[a.key]) || 0) < 80; }).map(function (a) { return a.label; });
     var qs = (d.next_questions || []).slice(0, 3);
     var msg = '（裏方メモ・読み上げない）ヒアリング充足度は平均' + avgCov(d) + '%。' +
-      (low.length ? 'まだ薄い観点: ' + low.join('、') + '。' : '主要な観点はおおむね聞けています。要点を短く要約して確認し、問題なければ資料作成に進むか尋ねてください。') +
+      (low.length ? 'まだ十分でない観点: ' + low.join('、') + '。すべての観点が80%以上になるまで、要約や資料作成には進まず、チェックリストに沿って聞き続けてください。' : 'すべての観点が80%以上になりました。チェックリストに聞き残しがないか確かめ、なければ要点を要約して抜けや間違いがないか確認し、同意を得たら資料作成をバックエンドに任せてください。') +
       (qs.length && low.length ? '次に聞くと良い質問の候補: ' + qs.map(function (q, i) { return (i + 1) + '. ' + q; }).join(' ') + '。' : '') +
       '会話の流れを優先し、自然なタイミングで1つずつ聞いてください。';
     think(msg);
@@ -724,7 +823,8 @@
     try {
       var r = await api('delegate', { transcript: transcriptText(12000), draft: slim(S.draft), generating: S.gen.running }, { timeout: 45000 });
       say(r.speech || '承知しました。', id);
-      if (r.action === 'generate') startGeneration('live');
+      // AIが会話を締めくくった: 話し終えるのを待って会話を閉じ、資料作成を始める
+      if (r.action === 'generate') finishConversation('ai');
     } catch (e) {
       console.warn(e);
       say('すみません、裏側の処理でエラーが起きました。もう一度お願いできますか。', id);
@@ -737,9 +837,8 @@
     if (S.gen.running) { toast('資料を作成中です'); return; }
     if (!transcriptText().trim()) { toast('まだ会話がありません'); return; }
     S.gen = { running: true, stage: 'reason', t0: Date.now(), slideDone: 0, slideTotal: 0, docDone: false };
-    $('#btnGen').disabled = true;
     if (matchMedia('(max-width: 900px)').matches) docsUpdated(); else showPane('docs');
-    if (source === 'button' || source === 'demo') say('要件定義書とスライドの作成を始めました。数分かかるので、待っている間に補足があれば話しかけてください。');
+    S.genFrom = transcriptText().length;
     renderStage();
     var effort = $('#effort').value;
     try {
@@ -759,7 +858,7 @@
         S.gen.status = r.status; renderStage();
         if (r.status === 'completed') spec = r.spec;
         else if (['failed', 'incomplete', 'cancelled'].indexOf(r.status) >= 0) throw new Error('推論が完了しませんでした（' + (r.error || r.status) + '）');
-        if (polls > 200) throw new Error('時間がかかりすぎています');
+        if (polls > 400) throw new Error('時間がかかりすぎています');
       }
       S.gen.reasonSec = Math.round((Date.now() - S.gen.t0) / 1000);
       S.final = { spec: spec };
@@ -781,31 +880,35 @@
       }
       S.gen.stage = 'finish'; renderStage();
       var fin = await api('slides.finish', { presentationId: init.presentationId, spec: spec, cover: init.cover, end: init.end }, { timeout: 240000 });
-      S.final.pptxUrl = fin.pptxUrl; S.final.pages = fin.pages; S.final.warnings = fin.warnings || []; setLinks();
+      S.final.pages = fin.pages; S.final.warnings = fin.warnings || []; setLinks();
       if (S.final.warnings.length) console.warn('QA', S.final.warnings);
       await docP;
       S.gen.buildSec = Math.round((Date.now() - t2) / 1000);
       S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist();
       var title = LH.clean(spec.project_name) || spec.project_title || '要件定義';
-      if (S.ready) say('要件定義書とスライドが完成しました。「' + title + '」です。画面右側のボタンからGoogleドキュメント、Googleスライド、PowerPointファイルを開けます。');
+      notifyDone('資料ができあがりました。「' + title + '」の要件定義書とスライドを、画面右上のボタンから開けます。');
       sysMsg('資料が完成しました：' + title + '（スライド ' + (fin.pages || scenes.length) + 'ページ）');
       var memo = S.demo && S.demo.summary ? JSON.stringify({ demo: S.demo.summary, delegated: !!S.demo.delegated }) : '';
-      api('log', { title: title, docUrl: S.final.docUrl || '', slidesUrl: S.final.slidesUrl || '', pptxUrl: S.final.pptxUrl || '', liveSeconds: S.usageSec, sessionId: S.sessionId || '', model: S.gen.model, effort: S.gen.effort, reasonSeconds: S.gen.reasonSec, buildSeconds: S.gen.buildSec, mode: S.mode, memo: memo }).catch(function () { });
+      api('log', { title: title, docUrl: S.final.docUrl || '', slidesUrl: S.final.slidesUrl || '', pptxUrl: '', liveSeconds: S.usageSec, sessionId: S.sessionId || '', model: S.gen.model, effort: S.gen.effort, reasonSeconds: S.gen.reasonSec, buildSeconds: S.gen.buildSec, mode: S.mode, memo: memo }).catch(function () { });
     } catch (e) {
       console.error(e);
       S.gen.stage = 'error'; S.gen.error = e.message; S.gen.running = false; renderStage();
       toast('資料の作成でエラー：' + e.message, 9000);
-      if (S.ready) say('すみません、資料の作成中にエラーが起きました。もう一度「資料を作成」を押していただけますか。');
+      notifyDone('すみません、資料の作成中にエラーが起きました。画面の「資料をもう一度作成する」を押してください。');
+      var rb = document.createElement('div'); rb.className = 'sys';
+      rb.innerHTML = '<button class="cta" style="max-width:280px;margin:0 auto">資料をもう一度作成する</button>';
+      rb.querySelector('button').onclick = function () { rb.remove(); startGeneration('retry'); };
+      msgs.appendChild(rb); scrollDown(true);
     } finally {
       S.gen.running = false;
-      $('#btnGen').disabled = !transcriptText().trim();
+      // 作成中に会話を続けて、もう一度終えていた場合は、続きの内容も入れて作り直す
+      if (S.genAgain) { S.genAgain = false; if (transcriptText().length > (S.genFrom || 0)) setTimeout(function () { startGeneration('again'); }, 500); }
     }
   }
   function setLinks() {
-    var a = $('#openSlides'), d = $('#openDoc'), x = $('#openPptx'), f = S.final || {};
+    var a = $('#openSlides'), d = $('#openDoc'), f = S.final || {};
     if (f.slidesUrl) { a.href = f.slidesUrl; a.setAttribute('aria-disabled', 'false'); }
     if (f.docUrl) { d.href = f.docUrl; d.setAttribute('aria-disabled', 'false'); }
-    if (f.pptxUrl) { x.href = f.pptxUrl; x.setAttribute('aria-disabled', 'false'); x.hidden = false; }
   }
 
   // ---------------- 右ペインの描画 ----------------
@@ -818,8 +921,8 @@
     if (g.stage === 'live') t = S.draftBusy ? '<b>下書き</b>　会話の内容を整理しています…' : (S.draft ? '<b>下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>下書き</b>');
     else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。その間も会話を続けられます';
     else if (g.stage === 'build') t = '<b>TBMテンプレートでスライドを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成中');
-    else if (g.stage === 'finish') t = '<b>仕上げ</b>　見本ページの削除・構成チェック・PowerPoint（PPTX）の書き出し中';
-    else if (g.stage === 'done') t = '<b>完成</b>　右上のボタンからGoogleスライド・PPTX・ドキュメントを開けます' + (S.final && S.final.warnings && S.final.warnings.length ? '（要確認 ' + S.final.warnings.length + '件：' + Preview.esc(S.final.warnings.slice(0, 2).join('／')) + '）' : '');
+    else if (g.stage === 'finish') t = '<b>仕上げ</b>　見本ページの削除と構成チェック中';
+    else if (g.stage === 'done') t = '<b>完成</b>　右上のボタンからGoogleスライドとGoogleドキュメントを開けます' + (S.final && S.final.warnings && S.final.warnings.length ? '（要確認 ' + S.final.warnings.length + '件：' + Preview.esc(S.final.warnings.slice(0, 2).join('／')) + '）' : '');
     else if (g.stage === 'error') t = '<b>エラー</b>　' + Preview.esc(g.error || '') + '（「資料を作成」で再実行できます）';
     $('#stageText').innerHTML = t;
     var d = S.final ? S.final.spec : S.draft;
@@ -882,13 +985,12 @@
     w.parentNode.insertBefore(bar, w);
     bar.querySelector('button').onclick = function () {
       bar.remove();
-      last.bubbles.forEach(function (x) { var b = newBubble(x.r, 0, x.y, x.w); b.text = x.t; paint(b); b.el.classList.remove('typing'); });
+      last.bubbles.forEach(function (x) { var b = newBubble(x.r, 0, x.y, x.w); b.text = x.t; paint(b); b.el.classList.remove('typing'); reveal(b); });
       S.cur = { user: null, ai: null };
       if (last.final && last.final.spec) { S.final = last.final; S.gen.stage = 'done'; renderAll(last.final.spec, true); setLinks(); }
       else if (last.draft) { S.draft = last.draft; S.draftAt = last.at; renderAll(last.draft, false); }
       $('#btnStart').innerHTML = '続きから話す';
       $('#btnStart').onclick = function () { connect(true); };
-      $('#btnGen').disabled = false;
       msgs.appendChild(w); scrollDown(true);
     };
   }
@@ -898,5 +1000,5 @@
   if (!window.RTCPeerConnection || !navigator.mediaDevices) toast('このブラウザは音声会話に対応していません。Chromeなどの最新ブラウザで開いてください。', 9000);
   initAuth().then(function (ok) { if (ok) restore(); });
   // 動作確認用
-  window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration, connect: connect, endSession: endSession, demo: startDemo };
+  window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration, connect: connect, endSession: endSession, demo: startDemo, finish: finishConversation, announce: announce, isEndRequest: isEndRequest };
 })();
