@@ -145,7 +145,13 @@
     return !S.muted && S.mode !== 'demo' && Date.now() - (S.userLoudAt || 0) < 700;
   }
   S.vol = { duck: 1, gate: 1 };
-  function applyVol() { var el = $('#remote'); if (el) el.volume = Math.max(0, Math.min(S.vol.duck, S.vol.gate)); }
+  // Meet会議モードは「聞き取り専用」: AIは話さず、会議を聞いて資料だけ作る
+  function listenOnly() { return S.mode === 'meet'; }
+  function applyVol() {
+    var el = $('#remote'); if (!el) return;
+    el.muted = listenOnly();
+    el.volume = listenOnly() ? 0 : Math.max(0, Math.min(S.vol.duck, S.vol.gate));
+  }
   // 止めた発話が相づちだけで終わったら、吹き出しを隠して音を戻す
   setInterval(function () {
     var now = Date.now();
@@ -161,6 +167,8 @@
 
   function addDelta(role, delta, s, e) {
     if (!delta) return;
+    // 聞き取り専用では、万一AIが話し出しても音を出さず、画面にも記録にも残さない
+    if (role === 'ai' && listenOnly()) { S.lastAiDeltaAt = Date.now(); return; }
     var b = S.cur[role], other = S.cur[role === 'user' ? 'ai' : 'user'];
     var gap = b ? (s - b.end) : Infinity;
     var limit = role === 'user' ? 1800 : 1300;
@@ -222,7 +230,7 @@
     return obj.event_id;
   }
   function think(content) { return send({ type: 'session.thinking.append', delegation_id: null, content: String(content).slice(0, 700) }); }
-  function say(content, delegationId) { return send({ type: 'session.commentary.append', delegation_id: delegationId || null, content: String(content).slice(0, 700) }); }
+  function say(content, delegationId) { if (listenOnly()) return null; return send({ type: 'session.commentary.append', delegation_id: delegationId || null, content: String(content).slice(0, 700) }); }
 
   function waitIce(pc) {
     return new Promise(function (resolve) {
@@ -333,7 +341,7 @@
       var audio = $('#remote');
       pc.ontrack = function (e) {
         var stream = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
-        audio.srcObject = stream;
+        audio.srcObject = stream; applyVol();
         audio.play().catch(function () { toast('画面を一度クリックすると、' + AI_NAME + 'の声が聞こえます'); });
         S.an_ai = analyser(ctx().createMediaStreamSource(stream));
         startMeter();
@@ -368,10 +376,10 @@
       case 'session.started':
         S.ready = true; S.startedAt = S.startedAt || Date.now();
         setStatus('live', '会話中');
-        setState('会話中', S.mode === 'meet' ? '会議の皆さんの声を聞いています' : (S.mode === 'demo' ? 'サンプル音声で自動検証しています' : AI_NAME + 'に話しかけてください'));
+        setState(listenOnly() ? '聞き取り中' : '会話中', S.mode === 'meet' ? '会議の皆さんの声を聞いています（AIは話しません）' : (S.mode === 'demo' ? 'サンプル音声で自動検証しています' : AI_NAME + 'に話しかけてください'));
         $('#btnMute').disabled = S.mode === 'demo'; $('#btnGen').disabled = false; $('#btnSend').disabled = false; $('#btnEnd').hidden = false;
-        sysMsg(hhmm() + ' 会話を開始しました' + (S.mode === 'meet' ? '（Google Meet会議モード）' : S.mode === 'demo' ? '（サンプル音声での検証）' : ''));
-        if (S.mode === 'meet') sysMsg('参加者にAIの声と資料を届けるには、Meetの「画面を共有」→「タブ」でこのタブを選び、「タブの音声も共有する」をオンにしてください');
+        sysMsg(hhmm() + (S.mode === 'meet' ? ' 会議の聞き取りを開始しました（AIは話さず、資料の下書きだけを作ります）' : ' 会話を開始しました' + (S.mode === 'demo' ? '（サンプル音声での検証）' : '')));
+        if (S.mode === 'meet') sysMsg('資料ができていく様子を参加者に見せたいときは、Meetの「画面を共有」→「タブ」でこのタブを選んでください（音声の共有は不要です）');
         if (S.draft) setTimeout(function () { steer(S.draft); }, 1500);
         if (S.mode === 'demo') demoLoop();
         break;
@@ -415,7 +423,7 @@
     $('#btnMute').disabled = true; $('#btnSend').disabled = true; $('#btnEnd').hidden = true;
     $('#orb').className = 'orb idle';
     S.muted = false; $('#btnMute').classList.remove('on'); $('#btnMute').setAttribute('aria-pressed', 'false'); $('#muteLabel').textContent = 'ミュート';
-    S.vol = { duck: 1, gate: 1 }; $('#remote').volume = 1;
+    S.vol = { duck: 1, gate: 1 }; $('#remote').volume = 1; $('#remote').muted = false;
   }
   function stopMeet() {
     try { S.meet && S.meet.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { }
@@ -444,7 +452,7 @@
   function startMeter() {
     if (startMeter._raf) return;
     (function loop() {
-      var u = S.muted ? 0 : level(S.an_user), a = level(S.an_ai);
+      var u = S.muted ? 0 : level(S.an_user), a = listenOnly() ? 0 : level(S.an_ai);
       var now = Date.now();
       if (a > 0.04) {
         S.lastAiLoudAt = now;
@@ -576,7 +584,8 @@
       document.querySelectorAll('#modeSeg button').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       $('#meetGuide').hidden = S.mode !== 'meet';
       $('#faceNote').hidden = S.mode === 'meet';
-      $('#btnStartLabel').textContent = S.mode === 'meet' ? 'Meetの会議にAIを呼ぶ' : '会話をはじめる';
+      $('#btnStartLabel').textContent = S.mode === 'meet' ? 'Meetの会議の聞き取りをはじめる' : '会話をはじめる';
+      $('#voice').closest('label').hidden = S.mode === 'meet';
     };
   });
   $('#btnStart').onclick = function () { connect(false); };
@@ -603,9 +612,9 @@
     btn.setAttribute('aria-pressed', S.muted ? 'true' : 'false');
     $('#muteLabel').textContent = S.muted ? 'ミュート中' : 'ミュート';
     if (!S.ready) return;
-    setState(S.muted ? 'ミュート中' : '会話中',
+    setState(S.muted ? 'ミュート中' : (listenOnly() ? '聞き取り中' : '会話中'),
       S.muted ? (S.mode === 'meet' ? 'あなたの声はAIに届いていません（参加者の声は届いています）' : 'あなたの声はAIに届いていません。もう一度押すと再開します')
-        : (S.mode === 'meet' ? '会議の皆さんの声を聞いています' : AI_NAME + 'に話しかけてください'));
+        : (S.mode === 'meet' ? '会議の皆さんの声を聞いています（AIは話しません）' : AI_NAME + 'に話しかけてください'));
   }
   $('#btnMute').onclick = function () { setMuted(!S.muted); };
   // キーボードの M でミュートを切り替え（文字入力中は除く）
@@ -624,7 +633,8 @@
     var v = $('#txt').value.trim(); if (!v || !S.ready) return;
     var b = newBubble('user', 0, true); b.text = v; paint(b); b.el.classList.remove('typing');
     S.cur.user = null; S.newUserChars += v.length; S.lastUserAt = Date.now() - 3000;
-    think('ユーザーがキーボードで次のように入力しました：「' + v + '」。これに声で自然に返答してください。');
+    // 聞き取り専用では、入力はメモとして資料に反映するだけ（AIは返答しない）
+    if (!listenOnly()) think('ユーザーがキーボードで次のように入力しました：「' + v + '」。これに声で自然に返答してください。');
     $('#txt').value = ''; $('#btnSend').disabled = true; persist();
   };
   $('#btnGen').onclick = function () { startGeneration('button'); };
@@ -696,7 +706,7 @@
     return Math.round(s / ASPECTS.length);
   }
   function steer(d) {
-    if (!S.ready || S.gen.running || S.final || !d) return;
+    if (listenOnly() || !S.ready || S.gen.running || S.final || !d) return;
     var c = d.coverage || {};
     var low = ASPECTS.filter(function (a) { return (Number(c[a.key]) || 0) < 60; }).map(function (a) { return a.label; });
     var qs = (d.next_questions || []).slice(0, 3);
@@ -710,7 +720,7 @@
   // ---------------- 委譲（ヒアリングAI → 裏方） ----------------
   async function onDelegation(ev) {
     var id = ev.delegation && ev.delegation.id;
-    if (!id) return;
+    if (!id || listenOnly()) return;
     try {
       var r = await api('delegate', { transcript: transcriptText(12000), draft: slim(S.draft), generating: S.gen.running }, { timeout: 45000 });
       say(r.speech || '承知しました。', id);

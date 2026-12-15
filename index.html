@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=13">
+<link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body>
 <header class="top">
@@ -37,16 +37,16 @@
         </ol>
         <div class="mode" id="modeSeg" role="group" aria-label="使う場面">
           <button class="on" data-mode="face" aria-pressed="true"><b>対面・1対1</b><small>このPCのマイクで話す</small></button>
-          <button data-mode="meet" aria-pressed="false"><b>Google Meet 会議</b><small>オンライン会議にAIを呼ぶ</small></button>
+          <button data-mode="meet" aria-pressed="false"><b>Google Meet 会議</b><small>会議を黙って聞き、資料を作る</small></button>
         </div>
         <div class="guide" id="meetGuide" hidden>
           <b>Meetの会議で使う手順（PCのChrome）</b>
           <ol>
             <li>Meetの会議に、このPCのChromeで参加しておく（ヘッドホン推奨）</li>
             <li>下のボタンを押し、共有の画面で「Chromeタブ」→ Meetのタブを選び、<b>「タブの音声も共有する」をオン</b>にする（AIが参加者の声を聞けるようになります）</li>
-            <li>Meetの「画面を共有」→「タブ」でこのアプリのタブを選び、<b>「タブの音声も共有する」をオン</b>にする（参加者にAIの声と資料ができていく様子が届きます）</li>
+            <li>議論が終わったら「今の会話から要件定義書とスライドを作成」を押す</li>
           </ol>
-          <small>AIは「ヒアリングAI」と呼びかけられたときや、話の切れ目で質問します。話者は音量から「あなた／参加者」を推定して表示します。</small>
+          <small>AIは話さず、あいさつもしません。会議を黙って聞き、資料の下書きを右側に作ります。話者は音量から「あなた／参加者」を推定して表示します。資料ができていく様子を見せたいときだけ、Meetでこのタブを画面共有してください（音声の共有は不要）。</small>
         </div>
         <div class="opts">
           <label>AIの声<select id="voice"><option value="harema">はれま（女性）</option><option value="shida">しだ（男性）</option><option value="marin">マリン</option></select></label>
@@ -111,9 +111,9 @@
 <div class="toast" id="toast" hidden></div>
 <audio id="remote" autoplay playsinline></audio>
 
-<script src="config.js?v=13"></script>
-<script src="shared.js?v=13"></script>
-<script src="preview.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="shared.js?v=14"></script>
+<script src="preview.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
