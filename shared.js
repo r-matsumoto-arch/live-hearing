@@ -207,18 +207,18 @@ var LH = (function () {
       if (!a || !b) return;
       var s = Flow.sites(a, b);
       P.push({ t: 'conn', from: 'n_' + e.from, to: 'n_' + e.to, fs: s[0], ts: s[1], color: PAL.sub, sw: 1.25, arrow: true });
-      // 線のラベルは分岐（判断）の出口だけに、出口のすぐ近くへ置く
-      if (e.label && a.kind === 'decision') {
-        var lx, ly;
-        if (s[0] === 3) { lx = a.x + a.w + 2; ly = a.cy - 24; }
-        else if (s[0] === 2) { lx = a.cx + 4; ly = a.y + a.h - 2; }
-        else if (s[0] === 0) { lx = a.cx + 4; ly = a.y - 22; }
-        else { lx = a.x - 62; ly = a.cy - 24; }
-        P.push(txt({ x: lx, y: ly, w: 64, h: 22, text: e.label, size: 12, color: PAL.sub, bold: true, valign: 'middle' }));
-      }
     });
+    // 分岐の条件（線のラベル）は図の中に置くと重なりやすいので、図の下に1行でまとめる
+    var lab = {}; G.nodes.forEach(function (n) { lab[n.id] = n; });
+    var branches = {};
+    L.edges.forEach(function (e) {
+      var a = lab[e.from], b = lab[e.to];
+      if (!a || !b || !e.label || a.kind !== 'decision') return;
+      (branches[a.id] = branches[a.id] || { from: a.label, items: [] }).items.push(e.label + '→' + b.label);
+    });
+    var branchText = Object.keys(branches).map(function (k) { return branches[k].from + '：' + branches[k].items.join('、'); }).join('／');
     var notes = G.nodes.filter(function (n) { return n.num; }).map(function (n) { return { num: n.num, label: n.label, text: n.note }; });
-    return { prims: P, notes: notes };
+    return { prims: P, notes: notes, branch: branchText };
   }
 
   // 凡例（本文領域の右上に小さく）
@@ -301,11 +301,13 @@ var LH = (function () {
     var L = Flow.compute(flow);
     var noted = L.nodes.filter(function (n) { return n.note; }).length;
     var notesRows = Math.ceil(Math.min(noted, 4) / 2);
-    var fy = top + 30, fh = BODY.bottom - fy - (notesRows ? notesRows * 34 + 14 : 6);
+    var hasBranch = L.edges.some(function (e) { var a = L.nodes.filter(function (n) { return n.id === e.from; })[0]; return e.label && a && a.kind === 'decision'; });
+    var fy = top + 30, fh = BODY.bottom - fy - (notesRows ? notesRows * 34 + 14 : 6) - (hasBranch ? 30 : 0);
     var r = flowPrims(flow, BODY.x, fy, 892, fh);
     P = P.concat(r.prims);
+    if (r.branch) P.push(fitted(txt({ x: BODY.x, y: fy + fh + 4, w: 892, h: 26, text: '分岐の条件　' + r.branch, color: PAL.sub, valign: 'middle' }), 14, 12));
     if (r.notes.length) {
-      var notes = r.notes.slice(0, 4), y0 = fy + fh + 10, colW = 440;
+      var notes = r.notes.slice(0, 4), y0 = fy + fh + 10 + (r.branch ? 30 : 0), colW = 440;
       notes.forEach(function (n, i) {
         var col = i % 2, row = Math.floor(i / 2), x = BODY.x + col * (colW + 12), y = y0 + row * 34;
         P.push(box({ shape: 'ellipse', x: x + 2, y: y + 6, w: 20, h: 20, fill: PAL.navy }));
