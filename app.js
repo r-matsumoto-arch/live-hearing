@@ -804,13 +804,26 @@
     ASPECTS.forEach(function (a) { s += Math.max(0, Math.min(100, Number(c[a.key]) || 0)); });
     return Math.round(s / ASPECTS.length);
   }
+  // 質問どうしの似ている度合い（0〜1）。助詞や「ですか」などを除いた2文字ずつの重なりで測る
+  function qGrams(s) {
+    s = String(s).replace(/(ですか|ますか|でしょうか|ください|教えて|ありますか|いますか|ですね|ちなみに|例えば|それでは|では|その|この|って|は|が|を|に|で|と|の|も|か|ね|よ)/g, '').replace(/[\s、。？?！!「」（）()・,.]/g, '');
+    var o = {}; for (var i = 0; i < s.length - 1; i++) o[s.substr(i, 2)] = 1; return o;
+  }
+  function similar(a, b) {
+    var A = qGrams(a), B = qGrams(b), ka = Object.keys(A), kb = Object.keys(B);
+    if (ka.length < 2 || kb.length < 2) return 0;
+    var n = 0; ka.forEach(function (k) { if (B[k]) n++; });
+    return 2 * n / (ka.length + kb.length);
+  }
   function steer(d) {
     if (listenOnly() || !S.ready || S.gen.running || S.final || !d) return;
     var c = d.coverage || {};
     var low = ASPECTS.filter(function (a) { return (Number(c[a.key]) || 0) < 80; }).map(function (a) { return a.label; });
-    var qs = (d.next_questions || []).slice(0, 3);
+    // すでにAIが聞いた質問と似た候補は渡さない（同じ質問のくり返しを防ぐ）
+    var asked = S.bubbles.filter(function (b) { return b.role === 'ai' && !b.bc && b.text.trim(); }).slice(-60).map(function (b) { return b.text; });
+    var qs = (d.next_questions || []).filter(function (q) { return !asked.some(function (a) { return similar(a, q) >= 0.45; }); }).slice(0, 3);
     var msg = '（裏方メモ・読み上げない）ヒアリング充足度は平均' + avgCov(d) + '%。' +
-      (low.length ? 'まだ十分でない観点: ' + low.join('、') + '。すべての観点が80%以上になるまで、要約や資料作成には進まず、チェックリストに沿って聞き続けてください。' : 'すべての観点が80%以上になりました。チェックリストに聞き残しがないか確かめ、なければ要点を要約して抜けや間違いがないか確認し、同意を得たら資料作成をバックエンドに任せてください。') +
+      (low.length ? 'まだ十分でない観点: ' + low.join('、') + '。これらが80%以上になるまで、要約や資料作成には進まず聞き続けてください。ただし、すでに聞いたことや似たことは聞き直さず、簡単なことは推察で補い、セキュリティや社内規程などは聞かないでください。画面と操作の使い勝手のすり合わせを優先してください。' : 'すべての観点が80%以上になりました。チェックリストに聞き残しがないか確かめ、なければ要点を要約して抜けや間違いがないか確認し、同意を得たら資料作成をバックエンドに任せてください。') +
       (qs.length && low.length ? '次に聞くと良い質問の候補: ' + qs.map(function (q, i) { return (i + 1) + '. ' + q; }).join(' ') + '。' : '') +
       '会話の流れを優先し、自然なタイミングで1つずつ聞いてください。';
     think(msg);

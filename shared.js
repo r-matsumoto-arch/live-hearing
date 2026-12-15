@@ -18,8 +18,8 @@ var LH = (function () {
   var MIN = 12; // 本文の最小文字サイズ（表・図形内も含む）
   var ASPECTS = [
     { key: 'issue', label: '課題' }, { key: 'as_is', label: '現状フロー' }, { key: 'to_be', label: '理想像' },
-    { key: 'features', label: '機能' }, { key: 'data', label: 'データ・連携' },
-    { key: 'constraints', label: '制約' }, { key: 'effects', label: '効果・KPI' }
+    { key: 'ux', label: '画面・使い勝手' }, { key: 'features', label: '機能' },
+    { key: 'data', label: 'データ・連携' }, { key: 'effects', label: '効果・KPI' }
   ];
 
   // ---------- 小物 ----------
