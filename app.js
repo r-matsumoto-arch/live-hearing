@@ -670,7 +670,7 @@
       // OpenAI側の一時的なエラー（5xx・タイムアウト）は数回まで待って再試行する
       var st = null;
       for (var tries = 0; !st; tries++) {
-        try { st = await api('final.start', { transcript: transcriptText(300000), draft: slim(S.draft), effort: effort }, { timeout: 60000 }); }
+        try { st = await api('final.start', { transcript: transcriptText(300000), draft: slim(S.draft), effort: effort }, { timeout: 240000 }); }
         catch (e1) { if (tries >= 2 || !/OpenAI 5\d\d|OpenAI 429|タイムアウト/.test(e1.message)) throw e1; await sleep(4000); }
       }
       S.gen.responseId = st.responseId; S.gen.model = st.model; S.gen.effort = st.effort;
