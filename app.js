@@ -667,12 +667,19 @@
     renderStage();
     var effort = $('#effort').value;
     try {
-      var st = await api('final.start', { transcript: transcriptText(300000), draft: slim(S.draft), effort: effort }, { timeout: 60000 });
+      // OpenAI側の一時的なエラー（5xx・タイムアウト）は数回まで待って再試行する
+      var st = null;
+      for (var tries = 0; !st; tries++) {
+        try { st = await api('final.start', { transcript: transcriptText(300000), draft: slim(S.draft), effort: effort }, { timeout: 60000 }); }
+        catch (e1) { if (tries >= 2 || !/OpenAI 5\d\d|OpenAI 429|タイムアウト/.test(e1.message)) throw e1; await sleep(4000); }
+      }
       S.gen.responseId = st.responseId; S.gen.model = st.model; S.gen.effort = st.effort;
-      var spec = null, polls = 0;
+      var spec = null, polls = 0, fails = 0;
       while (!spec) {
         await sleep(polls < 10 ? 4000 : 6000); polls++;
-        var r = await api('final.poll', { responseId: st.responseId }, { timeout: 60000 });
+        var r;
+        try { r = await api('final.poll', { responseId: st.responseId }, { timeout: 60000 }); fails = 0; }
+        catch (e2) { if (++fails > 5) throw e2; console.warn('poll retry', e2.message); continue; }
         S.gen.status = r.status; renderStage();
         if (r.status === 'completed') spec = r.spec;
         else if (['failed', 'incomplete', 'cancelled'].indexOf(r.status) >= 0) throw new Error('推論が完了しませんでした（' + (r.error || r.status) + '）');
