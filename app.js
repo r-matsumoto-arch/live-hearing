@@ -121,7 +121,7 @@
       : peer
         ? '<div class="av gray">参</div><div class="col"><div class="who">会議の参加者</div><div class="line"><div class="bubble typing"></div><span class="time"></span></div></div>'
         : '<div class="col">' + (S.mode === 'meet' ? '<div class="who me">あなた</div>' : '') + '<div class="line"><div class="bubble typing"></div><span class="time"></span></div></div>';
-    b.el = row.querySelector('.bubble'); b.timeEl = row.querySelector('.time');
+    b.el = row.querySelector('.bubble'); b.timeEl = row.querySelector('.time'); b.row = row;
     b.timeEl.textContent = hhmm(b.at);
     msgs.appendChild(row);
     S.bubbles.push(b);
@@ -131,6 +131,34 @@
     b.el.innerHTML = (b.typed ? '<span class="tag">入力</span>' : '') + Preview.esc(b.text.replace(/^\s+/, ''));
     scrollDown();
   }
+  // 相づち（「はい」「なるほど」など）の判定
+  var BC = /^(はい|はーい|ええ|ええと|うん|うーん|なるほど|なるほどです|そうですね|そうなんですね|そうなんだ|あー|ああ|へえ|へー|ふむ|ふむふむ|確かに|おお|ほう|ok|オッケー)+$/i;
+  function bcNorm(t) { return String(t || '').replace(/[\s、。,.!?！？…ー〜「」]/g, '').replace(/ー/g, ''); }
+  function isBackchannel(t) { var n = bcNorm(t); return !!n && BC.test(n); }
+  // まだ途中で、これから相づちになりうる短い書き出し（例: 「な」「なる」「そうで」）
+  function couldBeBackchannel(t) {
+    var n = bcNorm(t); if (!n) return true;
+    return ['はい', 'はーい', 'ええ', 'ええと', 'うん', 'うーん', 'なるほど', 'そうですね', 'そうなんですね', 'あー', 'ああ', 'へえ', 'ふむ', '確かに'].some(function (w) { return w.indexOf(n) === 0; });
+  }
+  function userTalking() {
+    if (Date.now() - S.lastUserAt < 1500) return true;
+    return !S.muted && S.mode !== 'demo' && Date.now() - (S.userLoudAt || 0) < 700;
+  }
+  S.vol = { duck: 1, gate: 1 };
+  function applyVol() { var el = $('#remote'); if (el) el.volume = Math.max(0, Math.min(S.vol.duck, S.vol.gate)); }
+  // 止めた発話が相づちだけで終わったら、吹き出しを隠して音を戻す
+  setInterval(function () {
+    var now = Date.now();
+    S.bubbles.forEach(function (b) {
+      if (!b.gate) return;
+      if (now - b.touched > 900) {
+        b.gate = false;
+        if (isBackchannel(b.text)) { b.bc = true; if (b.row) b.row.hidden = true; if (S.cur.ai === b) S.cur.ai = null; }
+        if (!S.bubbles.some(function (x) { return x.gate; })) { S.vol.gate = 1; applyVol(); }
+      }
+    });
+  }, 150);
+
   function addDelta(role, delta, s, e) {
     if (!delta) return;
     var b = S.cur[role], other = S.cur[role === 'user' ? 'ai' : 'user'];
@@ -140,8 +168,16 @@
     // Meet会議モード: 自分のマイクとMeetタブの音量を比べ、話者（あなた／参加者）が変わったら吹き出しを分ける
     var who = role === 'user' && S.mode === 'meet' ? (dominant() || (b && b.who) || 'self') : 'self';
     var whoCut = b && role === 'user' && S.mode === 'meet' && b.who !== who && gap > 300;
-    if (!b || gap > limit || (otherCut && gap > 250) || whoCut) { b = newBubble(role, s, false, who); S.cur[role] = b; }
+    if (!b || gap > limit || (otherCut && gap > 250) || whoCut) {
+      b = newBubble(role, s, false, who); S.cur[role] = b;
+      // あなたが話している最中にAIが話し始めたら、まず音を止めて様子を見る（相づちなら聞こえないまま消す）
+      if (role === 'ai' && userTalking()) { b.gate = true; S.vol.gate = 0; applyVol(); }
+    }
     b.text += delta; b.end = Math.max(b.end, e || s); b.touched = Date.now();
+    if (b.gate && (b.text.replace(/[\s、。,.!?！？…ー〜]/g, '').length > 8 || !isBackchannel(b.text))) {
+      // 相づちではない本当の発話なら、すぐ音を戻す
+      if (!isBackchannel(b.text) && !couldBeBackchannel(b.text)) { b.gate = false; S.vol.gate = 1; applyVol(); }
+    }
     b.el.classList.add('typing');
     paint(b);
     if (role === 'user') { S.lastUserAt = Date.now(); S.newUserChars += delta.length; }
@@ -156,7 +192,7 @@
   }, 500);
 
   function transcriptText(max) {
-    var lines = S.bubbles.filter(function (b) { return b.text.trim(); }).map(function (b) {
+    var lines = S.bubbles.filter(function (b) { return b.text.trim() && !b.bc; }).map(function (b) {
       return (b.role === 'ai' ? 'AI' : (b.typed ? 'ユーザー（入力）' : (b.who === 'peer' ? '参加者' : 'ユーザー'))) + ': ' + b.text.trim().replace(/\s*\n\s*/g, ' ');
     });
     var s = lines.join('\n');
@@ -174,7 +210,7 @@
   function persist() {
     clearTimeout(persist._t);
     persist._t = setTimeout(function () {
-      store('lh_last', { at: Date.now(), transcript: transcriptText(60000), bubbles: S.bubbles.slice(-200).map(function (b) { return { r: b.role, t: b.text, y: b.typed, w: b.who }; }), draft: S.draft, final: S.final });
+      store('lh_last', { at: Date.now(), transcript: transcriptText(60000), bubbles: S.bubbles.filter(function (b) { return !b.bc; }).slice(-200).map(function (b) { return { r: b.role, t: b.text, y: b.typed, w: b.who }; }), draft: S.draft, final: S.final });
     }, 800);
   }
 
@@ -379,7 +415,7 @@
     $('#btnMute').disabled = true; $('#btnSend').disabled = true; $('#btnEnd').hidden = true;
     $('#orb').className = 'orb idle';
     S.muted = false; $('#btnMute').classList.remove('on'); $('#btnMute').setAttribute('aria-pressed', 'false'); $('#muteLabel').textContent = 'ミュート';
-    $('#remote').volume = 1;
+    S.vol = { duck: 1, gate: 1 }; $('#remote').volume = 1;
   }
   function stopMeet() {
     try { S.meet && S.meet.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { }
@@ -429,10 +465,11 @@
   var duck = { hot: 0, quietSince: 0, on: false };
   setInterval(function () {
     if (!S.ready || !S.an_user || !S.an_ai || S.mode === 'demo') return;
-    var u = S.muted ? 0 : level(S.an_user), a = level(S.an_ai), now = Date.now(), el = $('#remote');
+    var u = S.muted ? 0 : level(S.an_user), a = level(S.an_ai), now = Date.now();
+    if (u > 0.15) S.userLoudAt = now;
     if (u > 0.15 && a > 0.03) { duck.hot++; duck.quietSince = 0; } else { duck.hot = 0; if (!duck.quietSince) duck.quietSince = now; }
-    if (!duck.on && duck.hot >= 2) { duck.on = true; el.volume = 0.3; }
-    if (duck.on && duck.quietSince && now - duck.quietSince > 700) { duck.on = false; el.volume = 1; }
+    if (!duck.on && duck.hot >= 2) { duck.on = true; S.vol.duck = 0.25; applyVol(); }
+    if (duck.on && duck.quietSince && now - duck.quietSince > 700) { duck.on = false; S.vol.duck = 1; applyVol(); }
   }, 80);
 
   // ---------------- サンプル音声による検証（デモ） ----------------
