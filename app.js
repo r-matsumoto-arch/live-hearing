@@ -284,6 +284,8 @@
     }
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') queueSave(0); });
+  // 会話中は3分ごとに保存して「まだ会話中」であることを残す（放置された会話の自動作成と区別するため）
+  setInterval(function () { if (S.ready && S.convId && hasUserTalk()) queueSave(0); }, 180000);
   // 保存済みの会話を画面に戻す（履歴から開いたとき・前回の続き）
   function loadConversation(d) {
     S.convId = d.id || S.convId || newConvId(); S.convStarted = d.startedAt || Date.now();
@@ -968,79 +970,132 @@
 
   // ---------------- 最終版の生成 ----------------
   function elapsed() { var s = Math.round((Date.now() - (S.gen.t0 || Date.now())) / 1000); return '経過 ' + Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  // 資料の作成はサーバー（GAS）のジョブで進める。画面を閉じても、新しい会話を始めても、サーバーが最後まで作る。
+  // 画面を開いている間は、画面がジョブを進めながら進み具合を表示する
   async function startGeneration(source) {
     if (S.gen.running) { toast('資料を作成中です'); return; }
     if (!transcriptText().trim()) { toast('まだ会話がありません'); return; }
-    S.gen = { running: true, stage: 'reason', t0: Date.now(), slideDone: 0, slideTotal: 0, docDone: false };
+    ensureConv();
+    S.gen = { running: true, stage: 'reason', t0: Date.now(), slideDone: 0, slideTotal: 0, docDone: false, effort: $('#effort').value };
     if (matchMedia('(max-width: 900px)').matches) docsUpdated(); else showPane('docs');
     S.genFrom = transcriptText().length;
+    if (S.final) { S.final = null; S.thumbs = []; }
     renderStage();
-    var effort = $('#effort').value;
+    var memo = S.demo && S.demo.summary ? JSON.stringify({ demo: S.demo.summary, delegated: !!S.demo.delegated }) : '';
     try {
-      // OpenAI側の一時的なエラー（5xx・タイムアウト）は数回まで待って再試行する
       var st = null;
       for (var tries = 0; !st; tries++) {
-        try { st = await api('final.start', { transcript: transcriptText(300000), draft: slim(S.draft), effort: effort }, { timeout: 240000 }); }
-        catch (e1) { if (tries >= 2 || !/OpenAI 5\d\d|OpenAI 429|タイムアウト/.test(e1.message)) throw e1; await sleep(4000); }
+        try {
+          st = await api('gen.start', { conv: convPayload(), transcript: transcriptText(300000), draft: slim(S.draft), effort: $('#effort').value, mode: S.mode, memo: memo, liveSeconds: S.usageSec, sessionId: S.sessionId || '', source: source || '' }, { timeout: 300000 });
+        } catch (e1) { if (tries >= 2 || !/OpenAI 5\d\d|OpenAI 429|タイムアウト/.test(e1.message)) throw e1; await sleep(4000); }
       }
-      S.gen.responseId = st.responseId; S.gen.model = st.model; S.gen.effort = st.effort;
-      var spec = null, polls = 0, fails = 0;
-      while (!spec) {
-        await sleep(polls < 10 ? 4000 : 6000); polls++;
-        var r;
-        try { r = await api('final.poll', { responseId: st.responseId }, { timeout: 60000 }); fails = 0; }
-        catch (e2) { if (++fails > 5) throw e2; console.warn('poll retry', e2.message); continue; }
-        S.gen.status = r.status; renderStage();
-        if (r.status === 'completed') spec = r.spec;
-        else if (['failed', 'incomplete', 'cancelled'].indexOf(r.status) >= 0) throw new Error('推論が完了しませんでした（' + (r.error || r.status) + '）');
-        if (polls > 400) throw new Error('時間がかかりすぎています');
-      }
-      S.gen.reasonSec = Math.round((Date.now() - S.gen.t0) / 1000);
-      S.final = { spec: spec };
-      S.gen.stage = 'build'; renderAll(spec, true); renderStage(); persist();
-      think('（裏方メモ・読み上げない）要件の整理が終わり、いまGoogleスライドとドキュメントを書き出しています。');
-      var t2 = Date.now();
-      var init = await api('slides.init', { spec: spec }, { timeout: 120000 });
-      S.final.slidesUrl = init.url; S.final.presentationId = init.presentationId; setLinks();
-      var docP = api('doc.build', { spec: spec, transcript: transcriptText(300000), slidesUrl: init.url }, { timeout: 330000 })
-        .then(function (d) { S.final.docUrl = d.url; S.gen.docDone = true; setLinks(); renderStage(); persist(); })
-        .catch(function (e) { S.gen.docError = e.message; toast('ドキュメント作成でエラー：' + e.message, 8000); });
-      var scenes = LH.scenes(spec);
-      S.gen.slideTotal = scenes.length; renderStage();
-      for (var i = 0; i < scenes.length; i++) {
-        var b = await api('slides.build', { presentationId: init.presentationId, spec: spec, index: i, cover: init.cover, end: init.end }, { timeout: 180000 });
-        S.thumbs[i] = b.thumbUrl; setThumb(i, b.thumbUrl);
-        if (b.errors && b.errors.length) console.warn('slide ' + (i + 1), b.errors);
-        S.gen.slideDone = i + 1; renderStage();
-      }
-      S.gen.stage = 'finish'; renderStage();
-      var fin = await api('slides.finish', { presentationId: init.presentationId, spec: spec, cover: init.cover, end: init.end }, { timeout: 240000 });
-      S.final.pages = fin.pages; S.final.warnings = fin.warnings || []; setLinks();
-      if (S.final.warnings.length) console.warn('QA', S.final.warnings);
-      await docP;
-      S.gen.buildSec = Math.round((Date.now() - t2) / 1000);
-      S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist(); queueSave(0);
-      var title = LH.clean(spec.project_name) || spec.project_title || '要件定義';
-      if (!S.ready) setState('資料ができあがりました', '右上の「Googleスライドを開く」「Googleドキュメントを開く」から開けます');
-      notifyDone('資料ができあがりました。「' + title + '」の要件定義書とスライドを、画面右上のボタンから開けます。');
-      sysMsg('資料が完成しました：' + title + '（スライド ' + (fin.pages || scenes.length) + 'ページ）');
-      var memo = S.demo && S.demo.summary ? JSON.stringify({ demo: S.demo.summary, delegated: !!S.demo.delegated }) : '';
-      api('log', { title: title, docUrl: S.final.docUrl || '', slidesUrl: S.final.slidesUrl || '', pptxUrl: '', liveSeconds: S.usageSec, sessionId: S.sessionId || '', model: S.gen.model, effort: S.gen.effort, reasonSeconds: S.gen.reasonSec, buildSeconds: S.gen.buildSec, mode: S.mode, memo: memo }).catch(function () { });
-    } catch (e) {
-      console.error(e);
-      S.gen.stage = 'error'; S.gen.error = e.message; S.gen.running = false; renderStage(); queueSave(0);
-      toast('資料の作成でエラー：' + e.message, 9000);
-      if (!S.ready) setState('資料の作成でエラーが起きました', '「資料をもう一度作成する」を押してください');
-      notifyDone('すみません、資料の作成中にエラーが起きました。画面の「資料をもう一度作成する」を押してください。');
-      var rb = document.createElement('div'); rb.className = 'sys';
-      rb.innerHTML = '<button class="cta" style="max-width:280px;margin:0 auto">資料をもう一度作成する</button>';
-      rb.querySelector('button').onclick = function () { rb.remove(); startGeneration('retry'); };
-      msgs.appendChild(rb); scrollDown(true);
-    } finally {
-      S.gen.running = false;
-      // 作成中に会話を続けて、もう一度終えていた場合は、続きの内容も入れて作り直す
-      if (S.genAgain) { S.genAgain = false; if (transcriptText().length > (S.genFrom || 0)) setTimeout(function () { startGeneration('again'); }, 500); }
+      if (st.url) { S.convUrl = st.url; setLinks(); }
+      await followJob(st);
+    } catch (e) { genFailed(e.message); }
+    finally { afterGen(); }
+  }
+  function afterGen() {
+    S.gen.running = false;
+    // 作成中に会話を続けて、もう一度終えていた場合は、続きの内容も入れて作り直す
+    if (S.genAgain) { S.genAgain = false; if (transcriptText().length > (S.genFrom || 0)) setTimeout(function () { startGeneration('again'); }, 500); }
+  }
+  // サーバーのジョブの状態を画面に反映する
+  var STEP_STAGE = { start: 'reason', reason: 'reason', init: 'build', build: 'build', finish: 'finish', doc: 'finish', final: 'finish', done: 'done', error: 'error' };
+  function applyJob(st) {
+    if (!st || !st.step || st.step === 'none') return;
+    var g = S.gen;
+    g.stage = STEP_STAGE[st.step] || g.stage; g.status = st.oaiStatus || g.status;
+    if (st.t0) g.t0 = st.t0; if (st.model) g.model = st.model; if (st.effort) g.effort = st.effort;
+    g.slideDone = st.slideDone || 0; g.slideTotal = st.slideTotal || 0; g.docDone = !!st.docUrl;
+    g.reasonSec = st.reasonSec; g.buildSec = st.buildSec;
+    if (st.spec && !S.final) { S.final = { spec: st.spec }; renderAll(st.spec, true); persist(); }
+    if (S.final) {
+      if (st.slidesUrl) S.final.slidesUrl = st.slidesUrl;
+      if (st.docUrl) S.final.docUrl = st.docUrl;
+      if (st.pages) S.final.pages = st.pages;
+      if (st.step === 'done') S.final.warnings = st.warnings || [];
+      setLinks();
     }
+    (st.thumbs || []).forEach(function (u, i) { if (u && S.thumbs[i] !== u && S.final) { S.thumbs[i] = u; setThumb(i, u); } });
+    renderStage();
+  }
+  // 画面を開いている間はジョブを進め、別の窓口（トリガー）が進めている間は状態だけを見る
+  async function followJob(st) {
+    S.gen.running = true;
+    var id = st.id || S.convId, fails = 0;
+    var watcher = setInterval(async function () {
+      if (S.gen.peek) return; S.gen.peek = true;
+      try { applyJob(await api('gen.status', { id: id, withSpec: !S.final }, { timeout: 60000 })); } catch (e) { }
+      S.gen.peek = false;
+    }, 5000);
+    try {
+      while (true) {
+        applyJob(st);
+        if (st.step === 'done') { jobDone(st); return; }
+        if (st.step === 'error') throw new Error(st.error || '資料の作成でエラーが起きました');
+        if (st.step === 'none') throw new Error('資料作成の記録が見つかりませんでした');
+        await sleep(st.step === 'start' || st.step === 'reason' ? 5000 : 1500);
+        try { st = await api('gen.step', { id: id, withSpec: !S.final }, { timeout: 330000 }); fails = 0; }
+        catch (e) {
+          // 画面とサーバーの通信が切れても、サーバー側の作成は続いている。少し待ってから様子を見直す
+          if (++fails > 8) throw new Error('サーバーと通信できません（作成はサーバーで続いています。あとで履歴から開いてください）');
+          await sleep(6000);
+        }
+      }
+    } finally { clearInterval(watcher); }
+  }
+  function jobDone(st) {
+    S.gen.stage = 'done'; S.gen.running = false; renderStage(); persist(); queueSave(0);
+    var spec = S.final && S.final.spec;
+    var title = st.title || (spec && (LH.clean(spec.project_name) || spec.project_title)) || '要件定義';
+    if (!S.ready) setState('資料ができあがりました', '右上の「Googleスライドを開く」「Googleドキュメントを開く」から開けます');
+    notifyDone('資料ができあがりました。「' + title + '」の要件定義書とスライドを、画面右上のボタンから開けます。');
+    sysMsg('資料が完成しました：' + title + '（スライド ' + (st.pages || st.slideTotal || '') + 'ページ）');
+  }
+  function genFailed(msg) {
+    console.error(msg);
+    S.gen.stage = 'error'; S.gen.error = msg; S.gen.running = false; renderStage(); queueSave(0);
+    toast('資料の作成でエラー：' + msg, 9000);
+    if (!S.ready) setState('資料の作成でエラーが起きました', '「資料をもう一度作成する」を押してください');
+    notifyDone('すみません、資料の作成中にエラーが起きました。画面の「資料をもう一度作成する」を押してください。');
+    var rb = document.createElement('div'); rb.className = 'sys';
+    rb.innerHTML = '<button class="cta" style="max-width:280px;margin:0 auto">資料をもう一度作成する</button>';
+    rb.querySelector('button').onclick = function () { rb.remove(); startGeneration('retry'); };
+    msgs.appendChild(rb); scrollDown(true);
+  }
+  // 履歴などから開いた会話: 作成中なら続きを表示し、資料がまだなら作成を始める
+  async function resumeJob(opened) {
+    var st;
+    try { st = await api('gen.status', { id: S.convId, withSpec: !S.final }, { timeout: 60000 }); } catch (e) { return; }
+    if (st.step === 'none' || !st.step) {
+      if (opened && !(S.final && S.final.docUrl) && hasUserTalk()) {
+        sysMsg('この会話はまだ資料になっていなかったので、資料の作成を始めました');
+        startGeneration('resume');
+      }
+      return;
+    }
+    if (st.step === 'done') { applyJob(st); S.gen.stage = 'done'; renderStage(); persist(); return; }
+    if (st.step === 'error') { applyJob(st); genFailed(st.error || 'エラー'); return; }
+    sysMsg('資料を作成しています（サーバーで作成が続いていました）');
+    S.gen = { running: true, stage: 'reason', t0: st.t0 || Date.now(), slideDone: 0, slideTotal: 0 };
+    S.genFrom = transcriptText().length;
+    try { await followJob(st); } catch (e) { genFailed(e.message); } finally { afterGen(); }
+  }
+  // ほかの会話の資料が、サーバーで作成中なら、できあがったときに知らせる
+  async function watchOtherJobs() {
+    var r; try { r = await api('gen.mine', {}, { timeout: 60000 }); } catch (e) { return; }
+    var others = (r.items || []).filter(function (x) { return x.id !== S.convId; });
+    if (!others.length) return;
+    var timer = setInterval(async function () {
+      for (var i = others.length - 1; i >= 0; i--) {
+        try {
+          var st = await api('gen.status', { id: others[i].id }, { timeout: 60000 });
+          if (st.step === 'done') { toast('「' + (st.title || '前の会話') + '」の資料ができあがりました。「履歴」から開けます', 9000); sysMsg('前の会話「' + (st.title || '') + '」の資料ができあがりました（「履歴」から開けます）'); others.splice(i, 1); }
+          else if (st.step === 'error' || st.step === 'none') others.splice(i, 1);
+        } catch (e) { }
+      }
+      if (!others.length) clearInterval(timer);
+    }, 30000);
   }
   function setLinks() {
     var a = $('#openSlides'), d = $('#openDoc'), f = S.final || {};
@@ -1057,11 +1112,11 @@
     if (g.stage === 'live' && !S.draft) spans[0].className = S.ready ? 'now' : '';
     var t = '';
     if (g.stage === 'live') t = S.draftBusy ? '<b>下書き</b>　会話の内容を整理しています…' : (S.draft ? '<b>下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>下書き</b>');
-    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。その間も会話を続けられます';
-    else if (g.stage === 'build') t = '<b>TBMテンプレートでスライドを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成中');
+    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: '順番待ち', in_progress: '思考中' }[g.status] || '開始') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。画面を閉じても、作成はサーバーで最後まで続きます';
+    else if (g.stage === 'build') t = '<b>TBMテンプレートでスライドを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成待ち') + '（画面を閉じても続きます）';
     else if (g.stage === 'finish') t = '<b>仕上げ</b>　見本ページの削除と構成チェック中';
     else if (g.stage === 'done') t = '<b>完成</b>　右上のボタンからGoogleスライドとGoogleドキュメントを開けます' + (S.final && S.final.warnings && S.final.warnings.length ? '（要確認 ' + S.final.warnings.length + '件：' + Preview.esc(S.final.warnings.slice(0, 2).join('／')) + '）' : '');
-    else if (g.stage === 'error') t = '<b>エラー</b>　' + Preview.esc(g.error || '') + '（「資料を作成」で再実行できます）';
+    else if (g.stage === 'error') t = '<b>エラー</b>　' + Preview.esc(g.error || '') + '（「資料をもう一度作成する」で作り直せます）';
     $('#stageText').innerHTML = t;
     var d = S.final ? S.final.spec : S.draft;
     var c = (d && d.coverage) || {};
@@ -1122,6 +1177,7 @@
       loadConversation(open);
       sysMsg((open.title ? '「' + open.title + '」の' : '') + '会話を履歴から開きました。「続きから話す」で会話を続けられます');
       if (open.saveNow) queueSave(0);
+      resumeJob(true);
       return;
     }
     var last = store('lh_last');
@@ -1134,13 +1190,14 @@
       bar.remove();
       loadConversation(last);
       if (!last.url) queueSave(0);
+      resumeJob(true);
     };
   }
 
   emptyPreview();
   renderStage();
   if (!window.RTCPeerConnection || !navigator.mediaDevices) toast('このブラウザは音声会話に対応していません。Chromeなどの最新ブラウザで開いてください。', 9000);
-  initAuth().then(function (ok) { if (ok) restore(); });
+  initAuth().then(function (ok) { if (ok) { restore(); watchOtherJobs(); } });
   // 動作確認用
   window.__lh = { S: S, renderAll: renderAll, api: api, startGeneration: startGeneration, connect: connect, endSession: endSession, demo: startDemo, finish: finishConversation, announce: announce, isEndRequest: isEndRequest };
 })();
