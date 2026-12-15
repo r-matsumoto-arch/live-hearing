@@ -397,20 +397,21 @@ var LH = (function () {
     var kpis = arr(spec.kpis).filter(function (k) { return k && clean(k.name); }).slice(0, 4);
     var y0 = top + 4;
     if (kpis.length) {
-      var gap = 16, cw = (892 - gap * (kpis.length - 1)) / kpis.length, ch = 176;
+      var gap = 16, cw = (892 - gap * (kpis.length - 1)) / kpis.length, ch = 196;
       kpis.forEach(function (k, i) {
         var x = BODY.x + i * (cw + gap);
         P.push(box({ x: x, y: y0, w: cw, h: ch, fill: PAL.card }));
         P.push(fitted(txt({ x: x + 8, y: y0 + 8, w: cw - 16, h: 50, text: clean(k.name), color: PAL.ink, bold: true, valign: 'top' }), 16, 12));
         P.push(fitted(txt({ x: x + 8, y: y0 + 60, w: cw - 16, h: 44, text: '現状　' + (clean(k.current) || '—'), color: PAL.sub, valign: 'middle' }), 14, 12));
-        P.push(box({ x: x + 16, y: y0 + 106, w: cw - 32, h: 1, fill: PAL.sep }));
-        P.push(fitted(txt({ x: x + 8, y: y0 + 110, w: cw - 16, h: 60, text: clean(k.target) || '—', color: PAL.navy, bold: true, valign: 'middle' }), 26, 14));
+        P.push(box({ x: x + 16, y: y0 + 110, w: cw - 32, h: 1, fill: PAL.sep }));
+        P.push(txt({ x: x + 8, y: y0 + 116, w: cw - 16, h: 22, text: '目標', size: 13, color: PAL.sub, valign: 'middle' }));
+        P.push(fitted(txt({ x: x + 8, y: y0 + 138, w: cw - 16, h: 52, text: clean(k.target) || '—', color: PAL.navy, bold: true, valign: 'middle' }), 26, 14));
       });
       y0 += ch + 18;
     }
     var effects = arr(spec.effects).map(clean).filter(Boolean);
     P.push(txt({ x: BODY.x, y: y0, w: 400, h: 26, text: '定性的な効果', size: 16, color: PAL.navy, bold: true, valign: 'middle' }));
-    P.push(fitted(txt({ x: BODY.x, y: y0 + 30, w: 892, h: BODY.bottom - y0 - 34, text: bulletText(effects, 5) || '（未確認）', color: PAL.ink, valign: 'top' }), 15, 12));
+    P.push(fitted(txt({ x: BODY.x, y: y0 + 30, w: 892, h: BODY.bottom - y0 - 34, text: bulletText(effects, 5) || '（未確認）', color: PAL.ink, valign: 'top' }), 16, 12));
     return P;
   }
 
@@ -421,7 +422,14 @@ var LH = (function () {
     // カードの高さは中身に合わせる（下に余白が大きく残らないように）
     var need = 0;
     ph.forEach(function (p) { need = Math.max(need, linesFor(bulletText(p.deliverables, 5), 15, (cw - 12 - 14.4) * 0.95) * 15 * LINE + 36); });
-    var cardH = Math.max(150, Math.min(BODY.bottom - y0 - hh - 16, need));
+    var goal = clean((spec.summary || {}).effect) || arr(spec.effects).map(clean).filter(Boolean)[0] || '';
+    var bandH = goal ? 46 : 0;
+    var cardH = Math.max(150, Math.min(BODY.bottom - y0 - hh - 16 - (goal ? bandH + 14 : 0), need));
+    if (goal) {
+      var by = Math.min(BODY.bottom - bandH - 4, y0 + hh + 10 + cardH + 18);
+      P.push(box({ x: BODY.x, y: by, w: 892, h: bandH, fill: PAL.band }));
+      P.push(fitted(txt({ x: BODY.x + 12, y: by, w: 868, h: bandH, text: 'めざす姿　｜　' + goal, color: PAL.navy, bold: true, valign: 'middle' }), 15, 12));
+    }
     ph.forEach(function (p, i) {
       var x = BODY.x + i * (cw + gap);
       P.push(box({ x: x, y: y0, w: cw, h: hh, fill: i === 0 ? PAL.navy : PAL.navyL }));
@@ -450,6 +458,19 @@ var LH = (function () {
     P.push(fitted(txt({ x: BODY.x + 8, y: by + 8, w: cw - 16, h: bh - 16, text: oq2, color: PAL.ink, valign: 'top' }), 15, 12));
     P.push(fitted(txt({ x: x2 + 8, y: by + 8, w: cw - 16, h: bh - 16, text: na2, color: PAL.ink, valign: 'top' }), 15, 12));
     return P;
+  }
+
+  // 機能要件の表を、13pt以上で本文領域に収まる最少ページ数に均等に分ける
+  function featChunks(feats) {
+    if (!feats.length) return [[]];
+    for (var k = 1; k <= 5; k++) {
+      var per = Math.ceil(feats.length / k), chunks = [], ok = true;
+      for (var i = 0; i < feats.length; i += per) chunks.push(feats.slice(i, i + per));
+      chunks.forEach(function (c) { var t = pFeatures(c, BODY.top)[0]; if (t.warn || t.size < 13) ok = false; });
+      if (ok) return chunks;
+    }
+    var out = []; for (var j = 0; j < feats.length; j += 5) out.push(feats.slice(j, j + 5));
+    return out;
   }
 
   // ---------- ページ一覧 ----------
@@ -485,9 +506,7 @@ var LH = (function () {
     opt = opt || {};
     var msg = spec.slides || {};
     var feats = arr(spec.functional_requirements).filter(function (f) { return f && clean(f.name); });
-    var featPages = [];
-    for (var i = 0; i < feats.length; i += 6) featPages.push(feats.slice(i, i + 6));
-    if (!featPages.length) featPages.push([]);
+    var featPages = featChunks(feats);
     var defs = [
       { key: 'summary', label: '要件の全体像', chapter: '01　概要', title: '要件の全体像', lead: clean(spec.one_liner), fn: pSummary },
       { key: 'issues', label: '現状の課題', chapter: '02　現状と課題', title: '現状の課題と業務への影響', lead: '', fn: pIssues },
