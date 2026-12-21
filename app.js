@@ -1000,11 +1000,11 @@
     if (S.genAgain) { S.genAgain = false; if (transcriptText().length > (S.genFrom || 0)) setTimeout(function () { startGeneration('again'); }, 500); }
   }
   // サーバーのジョブの状態を画面に反映する
-  var STEP_STAGE = { start: 'reason', reason: 'reason', init: 'build', build: 'build', finish: 'finish', doc: 'finish', final: 'finish', done: 'done', error: 'error' };
+  var STEP_STAGE = { start: 'reason', reason: 'reason', sync: 'reason', init: 'build', build: 'build', finish: 'finish', doc: 'finish', final: 'finish', done: 'done', error: 'error' };
   function applyJob(st) {
     if (!st || !st.step || st.step === 'none') return;
     var g = S.gen;
-    g.stage = STEP_STAGE[st.step] || g.stage; g.status = st.oaiStatus || g.status;
+    g.stage = STEP_STAGE[st.step] || g.stage; g.status = st.step === 'sync' || st.via === 'sync' ? 'sync' : (st.oaiStatus || g.status);
     if (st.t0) g.t0 = st.t0; if (st.model) g.model = st.model; if (st.effort) g.effort = st.effort;
     g.slideDone = st.slideDone || 0; g.slideTotal = st.slideTotal || 0; g.docDone = !!st.docUrl;
     g.reasonSec = st.reasonSec; g.buildSec = st.buildSec;
@@ -1035,7 +1035,7 @@
         if (st.step === 'error') throw new Error(st.error || '資料の作成でエラーが起きました');
         if (st.step === 'none') throw new Error('資料作成の記録が見つかりませんでした');
         await sleep(st.step === 'start' || st.step === 'reason' ? 5000 : 1500);
-        try { st = await api('gen.step', { id: id, withSpec: !S.final }, { timeout: 330000 }); fails = 0; }
+        try { st = await api('gen.step', { id: id, withSpec: !S.final }, { timeout: 420000 }); fails = 0; }
         catch (e) {
           // 画面とサーバーの通信が切れても、サーバー側の作成は続いている。少し待ってから様子を見直す
           if (++fails > 8) throw new Error('サーバーと通信できません（作成はサーバーで続いています。あとで履歴から開いてください）');
@@ -1112,7 +1112,7 @@
     if (g.stage === 'live' && !S.draft) spans[0].className = S.ready ? 'now' : '';
     var t = '';
     if (g.stage === 'live') t = S.draftBusy ? '<b>下書き</b>　会話の内容を整理しています…' : (S.draft ? '<b>下書き</b>　会話に合わせて更新中（充足度 ' + avgCov(S.draft) + '%）' : '<b>下書き</b>');
-    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: 'OpenAI側の順番待ち', in_progress: '思考中' }[g.status] || '開始') + (g.t0 ? '（' + Math.max(0, Math.round((Date.now() - g.t0) / 60000)) + '分経過）' : '') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。画面を閉じても、作成はサーバーで最後まで続きます';
+    else if (g.stage === 'reason') t = '<b>GPT-6.3 Astra が要件を整理中</b>　' + ({ queued: 'OpenAI側の順番待ち', in_progress: '思考中', sync: 'OpenAIの順番待ちを避けて直接作成中（推論の深さ「標準」・約3〜4分）' }[g.status] || '開始') + (g.t0 ? '（' + Math.max(0, Math.round((Date.now() - g.t0) / 60000)) + '分経過）' : '') + '・推論の深さ「' + ({ medium: '標準', high: '高', xhigh: '最高' }[g.effort || $('#effort').value] || '') + '」は' + ({ medium: '数分', high: '7分前後', xhigh: '10分以上' }[g.effort || $('#effort').value] || '数分') + 'かかります。画面を閉じても、作成はサーバーで最後まで続きます';
     else if (g.stage === 'build') t = '<b>TBMテンプレートでスライドを作成中</b>　スライド ' + (g.slideDone || 0) + '/' + (g.slideTotal || '–') + '・ドキュメント ' + (g.docDone ? '完了' : '作成待ち') + '（画面を閉じても続きます）';
     else if (g.stage === 'finish') t = '<b>仕上げ</b>　見本ページの削除と構成チェック中';
     else if (g.stage === 'done') t = '<b>完成</b>　右上のボタンからGoogleスライドとGoogleドキュメントを開けます' + (S.final && S.final.warnings && S.final.warnings.length ? '（要確認 ' + S.final.warnings.length + '件：' + Preview.esc(S.final.warnings.slice(0, 2).join('／')) + '）' : '');
